@@ -8,14 +8,15 @@ import { readTrains, type Train, type TrainRow } from "./trains.ts";
 
 interface LineSource {
   name: string;
-  /** 운행정보 파일의 노선번호. 뒤의 것은 앞에 없는 열차만 보탠다. */
+  /** 운행정보 파일의 노선번호 */
   trains: string[];
   /** 역사정보 파일의 노선번호. 앞에서부터 찾는다. */
   stations: string[];
 }
 
 const LINES: LineSource[] = [
-  { name: "1호선", trains: ["S1101", "I1101", "I4101"], stations: ["I4101", "I1101", "I4102", "I4401"] },
+  // 서울교통공사 표(S1101)에도 같은 열차가 있지만 묵어서, 실제로 다니는 열차와 10분까지 어긋난다(2026-12-29).
+  { name: "1호선", trains: ["I1101", "I4101"], stations: ["I4101", "I1101", "I4102", "I4401"] },
   { name: "2호선", trains: ["S1102"], stations: ["S1102", "S1121", "S1122"] },
   { name: "3호선", trains: ["S1103"], stations: ["I1103", "I4106"] },
   { name: "4호선", trains: ["S1104"], stations: ["I1104", "I4103", "I4104"] },
@@ -124,7 +125,7 @@ export async function buildSubway(dir: string): Promise<Schedule> {
       const stations = longest.split(",").map((item) => findStation(item.replace(/^\d+-/, "")));
       schedule.frequencies.push(...fromPublished(line.name as keyof typeof PUBLISHED, stations));
     } else {
-      const trains = mergeOperators(line.trains.map((code) => readTrains(byLine.get(code) ?? [])));
+      const trains = readTrains(lineRows);
       const patterns = groupTrains(line.name, trains, stopIds);
       if (line.name === "에버라인") schedule.frequencies.push(...patterns.flatMap(repeatLastTrain));
       else schedule.trains.push(...patterns);
@@ -133,13 +134,6 @@ export async function buildSubway(dir: string): Promise<Schedule> {
     schedule.stops.push(...findStation.all());
   }
   return schedule;
-}
-
-/** 두 운영사가 나눠 맡은 노선은 같은 열차가 양쪽 표에 있다. 번호로 겹치는 것을 뺀다(K101 = 101). */
-function mergeOperators([own, ...others]: Train[][]): Train[] {
-  const key = (train: Train) => train.number.replace(/^[A-Z]*0*/, "");
-  const known = new Set(own.map(key));
-  return [...own, ...others.flat().filter((train) => !known.has(key(train)))];
 }
 
 function groupTrains(line: string, trains: Train[], stopIds: (names: string[]) => string[]): TrainSchedule[] {
