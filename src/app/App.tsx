@@ -155,6 +155,7 @@ export function App() {
   const share = async () => {
     const result = await shareLink("오늘 어디서 볼까?", writeLink(plan, location.origin + location.pathname));
     if (result === "copied") setNotice("링크를 복사했어요. 친구가 열면 자기 집을 더할 수 있어요.");
+    if (result === "failed") setNotice("링크를 복사하지 못했어요. 다른 브라우저에서 열어 주세요.");
   };
   const remind = (journey: Journey, home: Home) => {
     const at = new Date(tonight.midnight.getTime() + journey.leave * 1000);
