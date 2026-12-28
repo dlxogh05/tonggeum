@@ -43,12 +43,16 @@ const MIN_TRUSTED = 0.75;
 export function readTrains(rows: readonly TrainRow[]): Train[] {
   const trains = Map.groupBy(rows, (row) => `${row.열차번호} ${row.요일구분}`);
   return [...trains.values()].flatMap((group) => {
-    const calls = group.flatMap(readCalls);
+    const calls = group.filter((row, i) => i === 0 || i === group.length - 1 || !isPassed(row)).flatMap(readCalls);
     const times = settleTimes(calls);
     if (!times) return [];
     return { number: group[0].열차번호, day: group[0].요일구분, stations: calls.map((call) => call.station), times };
   });
 }
+
+/** 코레일은 급행이 서지 않고 지나치는 역도 도착과 출발을 같은 시각으로 적어 둔다. */
+const isPassed = ({ 운행유형, 정거장도착시각, 정가장출발시각 }: TrainRow) =>
+  운행유형 === "급행" && 정거장도착시각 === 정가장출발시각;
 
 function readCalls(row: TrainRow): Call[] {
   const stations = [...row.운행구간정거장.matchAll(/([A-Z]?\d+)-([^+,]+)/g)];

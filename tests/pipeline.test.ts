@@ -44,6 +44,20 @@ describe("열차 한 대 읽기", () => {
     expect(train.stations).toEqual(["부천", "역곡", "개봉", "구로"]);
     expect(train.times.map((time) => time - 5 * 60)).toEqual([32, 34, 40, 43]);
   });
+
+  it("한 줄에 역 하나씩 적힌 급행은 지나치는 역의 도착과 출발이 같다", () => {
+    const at = (station: string, arrival: number, departure: number) => ({
+      ...row,
+      운행유형: "급행",
+      운행구간기점명: "문산",
+      운행구간정거장: station,
+      정거장도착시각: `${arrival / 1440}`,
+      정가장출발시각: `${departure / 1440}`
+    });
+    const [train] = readTrains([at("문산", 984, 985), at("파주", 989, 989), at("금촌", 994, 994.5), at("서울", 1043, 1043)]);
+    expect(train.stations).toEqual(["문산", "금촌", "서울"]);
+    expect(train.times).toEqual([985, 994, 1043]);
+  });
 });
 
 describe("정류장 시각으로 막차 한 대 되살리기", () => {
