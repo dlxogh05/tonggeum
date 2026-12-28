@@ -21,6 +21,13 @@ const KINDS: Record<string, LineKind> = {
 /** 요일마다 열 이름 앞에 붙는 말 */
 const DAY_PREFIX: Record<DayType, string> = { weekday: "", saturday: "sat", holiday: "sun" };
 
+/**
+ * 마을버스는 토요일 칸이 모두 비어 있고, 일요일 칸이 주말 시각이다. 같은 노선을 하나씩 물으면(15080662)
+ * 토요일도 일요일과 똑같이 나온다(2026-12-29에 물어본 31개 노선 모두).
+ */
+const prefixOf = (route: Row, day: DayType) =>
+  day === "saturday" && !route.satUpFirstTime && route.sunUpFirstTime ? DAY_PREFIX.holiday : DAY_PREFIX[day];
+
 const DIRECTIONS = { 상행: "up", 하행: "down" } as const;
 
 /** 서지 않고 지나가는 지점에는 이름 끝에 표시가 붙어 있다. */
@@ -113,10 +120,8 @@ interface Hours {
 }
 
 function readHours(route: Row, day: DayType, direction: "up" | "down"): Hours | null {
-  const column = (name: string) => {
-    const prefix = DAY_PREFIX[day];
-    return route[prefix ? prefix + name[0].toUpperCase() + name.slice(1) : name];
-  };
+  const prefix = prefixOf(route, day);
+  const column = (name: string) => route[prefix ? prefix + name[0].toUpperCase() + name.slice(1) : name];
   const first = parseFirst(column(`${direction}FirstTime`));
   const last = parseLast(column(`${direction}LastTime`));
   const every = Number(column("npeekAlloc")) || Number(column("peekAlloc")) || 0;

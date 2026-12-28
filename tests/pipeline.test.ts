@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { traceRun } from "../pipeline/build/busRun.ts";
 import { parseClock, parseFirst, parseLast } from "../pipeline/build/clock.ts";
 import { assertNotShrunk } from "../pipeline/build/guard.ts";
+import { buildGyeonggiBus } from "../pipeline/build/gyeonggiBus.ts";
 import { refreshBus } from "../pipeline/build/regionalBus.ts";
 import type { Schedule } from "../pipeline/build/schedule.ts";
 import type { LineKind, TimetableFile } from "../src/network/format.ts";
@@ -36,6 +37,36 @@ describe("정류장 시각으로 막차 한 대 되살리기", () => {
 
   it("맞는 시각이 절반도 안 되면 믿지 않는다", () => {
     expect(traceRun([1400, null, null, null, 1412], expected)).toBeNull();
+  });
+});
+
+describe("경기 버스의 요일", () => {
+  /** 칸은 "|", 줄은 "^"로 나뉜 원본 파일 */
+  const table = (rows: Record<string, string>[]) => {
+    const columns = [...new Set(rows.flatMap(Object.keys))];
+    return [columns, ...rows.map((row) => columns.map((column) => row[column] ?? ""))].map((row) => row.join("|")).join("^");
+  };
+
+  it("토요일 칸만 빈 마을버스는 토요일에도 일요일 시각으로 다닌다", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "tonggeum-"));
+    const weekday = { routeTypeCd: "30", upFirstTime: "06:00", upLastTime: "23:30", npeekAlloc: "10" };
+    const routes = [
+      { ...weekday, routeId: "1", routeName: "7", sunUpFirstTime: "06:30", sunUpLastTime: "22:30", sunNpeekAlloc: "20" },
+      { ...weekday, routeId: "2", routeName: "출근" }
+    ];
+    const stops = [0, 1].map((i) => ({ staOrder: `${i + 1}`, stationId: `${i}`, stationName: `${i}`, x: "127", y: `37.${i}` }));
+    await writeFile(join(dir, "route.txt"), table(routes));
+    await writeFile(
+      join(dir, "routestation.txt"),
+      table(routes.flatMap(({ routeId }) => stops.map((stop) => ({ ...stop, routeId, upDown: "상행" }))))
+    );
+    const { frequencies } = await buildGyeonggiBus(dir);
+    await rm(dir, { recursive: true });
+    expect(frequencies.map(({ line, days, last, every }) => ({ line, days, last, every }))).toEqual([
+      { line: "7", days: ["weekday"], last: 23 * 60 + 30, every: 10 },
+      { line: "7", days: ["saturday", "holiday"], last: 22 * 60 + 30, every: 20 },
+      { line: "출근", days: ["weekday"], last: 23 * 60 + 30, every: 10 }
+    ]);
   });
 });
 
