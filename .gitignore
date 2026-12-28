@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env.local
+*.log
+
+# 버스와 승차 인원은 npm run collect로 새로 받는다.
+# 지하철 시각표와 OpenStreetMap은 저장소에 함께 둔다.
+data/raw/seoulBus/
+data/raw/gyeonggiBus/
+data/raw/incheonBus/
+data/raw/subwayRiders/
