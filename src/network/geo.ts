@@ -22,6 +22,10 @@ export function toLatLon({ x, y }: Point): LatLon {
   return { lat: ORIGIN.lat + y / METERS_PER_LAT, lon: ORIGIN.lon + x / METERS_PER_LON };
 }
 
+/** 850을 "850m", 5230을 "5.2km"로 적는다. */
+export const formatMeters = (meters: number) =>
+  meters < 995 ? `${Math.round(meters / 10) * 10}m` : `${(meters / 1000).toFixed(1)}km`;
+
 export function distance(a: Point, b: Point): number {
   return Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
 }

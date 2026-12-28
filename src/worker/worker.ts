@@ -1,10 +1,13 @@
 import { loadData } from "../data/index.ts";
 import { findCurfews, mergeCurfews, NEVER, type Curfews } from "../engine/curfew.ts";
-import { findLastRoutes, toJourney } from "../engine/journey.ts";
+import { findEasyRoute } from "../engine/easy.ts";
+import { delay, findLastRoutes, findRoute, toJourney, type Journey, type Route } from "../engine/journey.ts";
 import { rankMeetings } from "../engine/meeting.ts";
+import { findDash, findFirstRoute, findShortcut } from "../engine/rescue.ts";
 import type { DayType } from "../network/format.ts";
 import { toPlane } from "../network/geo.ts";
 import { buildNetwork, type Network } from "../network/network.ts";
+import { hours } from "../plan/clock.ts";
 import type { Input, Output, Question, TaskName, TaskRequest, TaskResponse } from "./messages.ts";
 
 const tasks: { [T in TaskName]: (input: Input<T>) => Promise<Output<T>> } = {
@@ -24,13 +27,46 @@ const tasks: { [T in TaskName]: (input: Input<T>) => Promise<Output<T>> } = {
       meetings: rankMeetings(network, everyone, areas.map(toPlane))
     };
   },
-  async findJourneys({ place, ...question }) {
+  async findWays({ question, place, pace }) {
     const network = await openNetwork(question.day);
-    return curfewsOf(network, question).map((curfews) =>
-      findLastRoutes(network, curfews, place).map((route) => toJourney(network, route))
-    );
+    return curfewsOf(network, question).map((curfews) => {
+      const last = findLastRoutes(network, curfews, place);
+      return {
+        last: last.map((route) => toJourney(network, route)),
+        easy: show(network, last[0] && findEasyRoute(network, curfews, place, last[0])),
+        dash: show(network, findDash(network, curfews, place, pace))
+      };
+    });
+  },
+  async findDeparture({ trip: { day, place, home }, leave }) {
+    const network = await openNetwork(day);
+    return show(network, findRoute(network, place, home, leave));
+  },
+  async findFallback({ trip: { day, place, home }, tomorrow, missedAt }) {
+    const [tonight, nextDay] = await Promise.all([openNetwork(day), openNetwork(tomorrow)]);
+    const later = show(tonight, findFirstRoute(tonight, place, home, missedAt));
+    const first = show(nextDay, findFirstRoute(nextDay, place, home, missedAt - DAY));
+    const next = soonest([later, first && delay(first, DAY)]);
+    const shortcut = findShortcut(tonight, place, home, missedAt);
+    return {
+      // 조금만 기다리면 집까지 가는 차가 있는데 중간에 내릴 까닭은 없다.
+      shortcut:
+        shortcut && (!next || shortcut.route.arrive + SHORTCUT_LEAD <= next.arrive)
+          ? { ...toJourney(tonight, shortcut.route), meters: shortcut.meters }
+          : null,
+      next
+    };
   }
 };
+
+const DAY = hours(24);
+/** 다음 차로 집에 가는 것보다 이만큼은 일찍 닿아야 중간까지 갈 만하다. */
+const SHORTCUT_LEAD = hours(1);
+
+const show = (network: Network, route: Route | null | undefined) => (route ? toJourney(network, route) : null);
+
+const soonest = (journeys: (Journey | null)[]) =>
+  journeys.reduce((best, journey) => (journey && (!best || journey.arrive < best.arrive) ? journey : best), null);
 
 const networks = new Map<DayType, Promise<Network>>();
 

@@ -1,8 +1,7 @@
 import { readLink } from "./link.ts";
-import { MAX_FRIENDS, type Home, type Plan } from "./plan.ts";
+import { EMPTY_PLAN, MAX_FRIENDS, type Home, type Plan } from "./plan.ts";
 
 const STORAGE_KEY = "tonggeum";
-const EMPTY: Plan = { mine: null, friends: [], day: null, deadline: null };
 
 /** 저장해 둔 내 집에, 링크로 받은 친구들 집을 합친다. */
 export function openPlan(): Plan {
@@ -24,9 +23,9 @@ export function savePlan(plan: Plan): void {
 
 function loadPlan(): Plan {
   try {
-    return { ...EMPTY, ...JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") };
+    return { ...EMPTY_PLAN, ...JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") };
   } catch {
-    return EMPTY;
+    return EMPTY_PLAN;
   }
 }
 

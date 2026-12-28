@@ -2,7 +2,7 @@ import { useState } from "react";
 import { NEVER } from "../engine/curfew.ts";
 import { glowOf } from "../map/glow.ts";
 import type { Point } from "../network/geo.ts";
-import { DAWN, formatTime } from "../plan/clock.ts";
+import { formatTime, hours } from "../plan/clock.ts";
 import "./AreaList.css";
 
 /** 번화가 한 곳과 거기서 나서야 하는 시각 */
@@ -26,6 +26,8 @@ interface Props {
 type Order = "busy" | "late";
 const ORDER_NAMES: Record<Order, string> = { busy: "붐비는 순", late: "늦게까지 순" };
 const SHOWN = 30;
+/** 이때 나서도 집에 갈 수 있으면 심야버스가 밤새 다니는 곳이다. */
+const ALL_NIGHT = hours(28);
 
 export function AreaList({ areas, isGroup, time, onPick }: Props) {
   // 혼자면 아는 번화가부터, 여럿이면 오래 같이 있을 수 있는 곳부터 보고 싶어 한다.
@@ -53,7 +55,7 @@ export function AreaList({ areas, isGroup, time, onPick }: Props) {
             <button type="button" data-gone={area.until < time || undefined} onClick={() => onPick(area)}>
               <span className="name">{area.name}</span>
               <time style={{ color: glowOf(area.until - time) }}>
-                {area.until >= DAWN ? "밤새" : formatTime(area.until)}
+                {area.until >= ALL_NIGHT ? "밤새" : formatTime(area.until)}
               </time>
               {area.firstToLeave && <span className="first">{area.firstToLeave} 먼저</span>}
             </button>

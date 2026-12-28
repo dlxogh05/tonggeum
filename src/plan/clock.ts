@@ -4,11 +4,11 @@ import { isHoliday } from "./holidays.ts";
 /** 시각은 그날 0시부터 센 초다. 새벽 1시는 25시로 이어서 센다. */
 export const hours = (count: number) => count * 3600;
 
-/** 시간 막대의 두 끝 */
-export const EVENING = hours(21);
-export const DAWN = hours(28);
 /** 첫차가 다니기 시작하면 새 하루로 친다. 막차 시각표도 이때 바뀐다. */
 const FIRST_TRAIN = hours(5);
+/** 시간 막대의 두 끝 */
+export const EVENING = hours(21);
+export const DAWN = hours(24) + FIRST_TRAIN;
 
 const SEOUL_OFFSET_MS = hours(9) * 1000;
 const DAY_MS = hours(24) * 1000;
@@ -16,6 +16,8 @@ const DAY_MS = hours(24) * 1000;
 /** 지금이 어느 날의 밤인지. 새벽 1시면 아직 어제의 밤이다. */
 export interface Tonight {
   day: DayType;
+  /** 이 밤이 지나고 오는 날. 첫차는 그날 시각표로 다닌다. */
+  tomorrow: DayType;
   time: number;
   /** 그 밤이 시작된 날의 0시(한국 시각) */
   midnight: Date;
@@ -27,10 +29,14 @@ export function tonightAt(now: Date): Tonight {
   const midnight = new Date(dayStart - SEOUL_OFFSET_MS);
   return {
     day: dayTypeOf(new Date(dayStart)),
+    tomorrow: dayTypeOf(new Date(dayStart + DAY_MS)),
     time: Math.floor((now.getTime() - midnight.getTime()) / 1000),
     midnight
   };
 }
+
+/** 날짜를 모르고 요일만 골랐을 때 그다음 날 */
+export const DAY_AFTER: Record<DayType, DayType> = { weekday: "weekday", saturday: "holiday", holiday: "weekday" };
 
 /** date의 UTC 날짜를 한국 날짜로 읽는다. */
 function dayTypeOf(date: Date): DayType {
@@ -44,6 +50,12 @@ export function formatTime(time: number): string {
   const minutes = Math.floor(time / 60);
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${pad(Math.floor(minutes / 60) % 24)}:${pad(minutes % 60)}`;
+}
+
+/** "12분 5초", "40초" */
+export function formatSeconds(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  return [minutes > 0 && `${minutes}분`, `${Math.floor(seconds % 60)}초`].filter(Boolean).join(" ");
 }
 
 /** "1시간 5분", "12분" */

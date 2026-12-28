@@ -19,12 +19,12 @@ interface Props {
 
 const BAR_MINUTES = 5;
 const BAR_COUNT = (DAWN - EVENING) / 60 / BAR_MINUTES;
-const TICKS = [21, 22, 23, 24, 25, 26, 27, 28];
+const TICKS = [21, 22, 23, 24, 25, 26, 27, 28, 29];
 
 const shareOfNight = (time: number) => (time - EVENING) / (DAWN - EVENING);
 
 /**
- * 저녁 아홉 시부터 새벽 네 시까지. 막대는 그 시각에 불이 켜진 곳의 수다.
+ * 저녁 아홉 시부터 새벽 다섯 시까지. 막대는 그 시각에 불이 켜진 곳의 수다.
  * 막대 색은 그때 막차가 끊기는 곳이 지금 지도에서 띠는 색이다.
  */
 export function TimeBar({ time, now, lit, isPlaying, onChange, onPlay, children }: Props) {

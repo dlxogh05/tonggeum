@@ -9,8 +9,12 @@ export interface Tasks {
   openTimetable(question: { day: DayType }): Float32Array;
   /** 집마다 막차 시각을 구한다. 여러 집이면 정류장마다 가장 이른 시각을 남긴다. */
   findCurfews(question: Question): { curfews: Int32Array; meetings: Meeting[] };
-  /** place에서 집마다 돌아가는 막차 길 */
-  findJourneys(question: Question & { place: Point }): Journey[][];
+  /** place에서 집마다 돌아가는 길. pace는 1km를 몇 초에 뛰는지 */
+  findWays(question: { question: Question; place: Point; pace: number }): Ways[];
+  /** leave에 나서면 언제 집에 닿는지. 갈 수 없으면 null */
+  findDeparture(question: { trip: Trip; leave: number }): Journey | null;
+  /** 막차를 놓치고 missedAt부터 할 수 있는 것 */
+  findFallback(question: { trip: Trip; tomorrow: DayType; missedAt: number }): Fallback;
 }
 
 export interface Question {
@@ -18,6 +22,29 @@ export interface Question {
   homes: Point[];
   /** 집에 닿아야 하는 시각(초) */
   deadline: number;
+}
+
+export interface Trip {
+  day: DayType;
+  place: Point;
+  home: Point;
+}
+
+/** 집 한 곳에 돌아가는 길 */
+export interface Ways {
+  /** 막차 길. 맨 앞이 가장 늦게 나서는 길이고, 뒤로 갈수록 일찍 나서는 대신 덜 갈아탄다. */
+  last: Journey[];
+  /** 조금 일찍 나서는 대신 덜 걷고 덜 갈아타는 길 */
+  easy: Journey | null;
+  /** 첫 차까지 뛰어갈 때의 막차 길 */
+  dash: Journey | null;
+}
+
+export interface Fallback {
+  /** 남은 차로 집에 가장 가까이 가는 길. meters는 내린 곳에서 집까지 남은 거리다. */
+  shortcut: (Journey & { meters: number }) | null;
+  /** 다음으로 집에 가는 차. 대개 첫차다. */
+  next: Journey | null;
 }
 
 export type TaskName = keyof Tasks;

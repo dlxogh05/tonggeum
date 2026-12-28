@@ -15,8 +15,13 @@ export interface Plan {
   day: DayType | null;
   /** 집에 들어가야 하는 시각(초). null이면 막차로 들어가면 된다. */
   deadline: number | null;
+  /** 급할 때 1km를 몇 초에 뛰는지 */
+  pace: number;
 }
+
+export const EMPTY_PLAN: Plan = { mine: null, friends: [], day: null, deadline: null, pace: 7.5 * 60 };
 
 export const MAX_FRIENDS = 5;
 
-export const homesOf = ({ mine, friends }: Plan): Home[] => (mine ? [mine, ...friends] : friends);
+export const homesOf = ({ mine, friends }: Pick<Plan, "mine" | "friends">): Home[] =>
+  mine ? [mine, ...friends] : friends;

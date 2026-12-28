@@ -177,6 +177,17 @@ function sameLine(network: Network, { pattern, boardAt, alightAt }: Boarding): S
   return servicesOf(network, lines[patterns.line[pattern]], from, to);
 }
 
+/** 다음 날 시각표에서 찾은 길을 오늘 밤에 이어지는 시각으로 옮긴다. */
+export function delay({ leave, arrive, legs }: Journey, seconds: number): Journey {
+  return {
+    leave: leave + seconds,
+    arrive: arrive + seconds,
+    legs: legs.map((leg) =>
+      leg.mode === "walk" ? leg : { ...leg, depart: leg.depart + seconds, arrive: leg.arrive + seconds }
+    )
+  };
+}
+
 export function toJourney(network: Network, { leave, steps }: Route): Journey {
   const legs = steps.map((step) => (step.mode === "walk" ? step : toRide(network, step)));
   // 막차가 늦는 것은 갈아탈 수 있는지 볼 때만 센다. 보여 주는 시각은 시각표 그대로다.

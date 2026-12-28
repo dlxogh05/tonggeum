@@ -7,19 +7,21 @@ import "./PlaceSearch.css";
 
 interface Props {
   label: string;
+  /** 있으면 label은 화면에 적지 않고, 빈칸에 이 말을 보인다. */
+  placeholder?: string;
   hint?: string;
   gazetteer: Gazetteer | null;
   /** 지금 있는 곳으로도 정할 수 있는지 */
   canLocate: boolean;
-  onPick(home: { name: string; place: Point }): void;
+  onPick(found: { name: string; place: Point }): void;
   /** 있으면 그만두는 단추를 보인다. */
   onCancel?(): void;
 }
 
 const SUGGESTIONS = 7;
 
-/** 집을 이름이나 현재 위치로 정하는 칸 */
-export function PlaceSearch({ label, hint, gazetteer, canLocate, onPick, onCancel }: Props) {
+/** 어떤 곳을 이름이나 현재 위치로 정하는 칸 */
+export function PlaceSearch({ label, placeholder, hint, gazetteer, canLocate, onPick, onCancel }: Props) {
   const id = useId();
   const [text, setText] = useState("");
   const [active, setActive] = useState(0);
@@ -62,7 +64,9 @@ export function PlaceSearch({ label, hint, gazetteer, canLocate, onPick, onCance
 
   return (
     <form className="place-search" role="search" onSubmit={onSubmit}>
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id} className={placeholder && "visually-hidden"}>
+        {label}
+      </label>
       <div className="field">
         <Icon name="search" />
         <input
@@ -73,7 +77,7 @@ export function PlaceSearch({ label, hint, gazetteer, canLocate, onPick, onCance
           enterKeyHint="search"
           autoComplete="off"
           autoFocus={onCancel !== undefined}
-          placeholder="동네, 역, 정류장 이름"
+          placeholder={placeholder ?? "동네, 역, 정류장 이름"}
           value={text}
           aria-expanded={isOpen}
           aria-controls={`${id}-list`}

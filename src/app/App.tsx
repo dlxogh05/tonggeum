@@ -3,7 +3,7 @@ import type { Journey } from "../engine/journey.ts";
 import { CityMap, type CityMapHandle } from "../map/CityMap.tsx";
 import type { Scene } from "../map/mapView.ts";
 import { toPlane, type Point } from "../network/geo.ts";
-import { DAWN, EVENING, formatTime, hours } from "../plan/clock.ts";
+import { DAY_AFTER, EVENING, formatTime, hours } from "../plan/clock.ts";
 import { writeLink } from "../plan/link.ts";
 import { homesOf, type Home, type Plan } from "../plan/plan.ts";
 import { openPlan, savePlan } from "../plan/savedPlan.ts";
@@ -18,12 +18,13 @@ import { PlaceSearch } from "../ui/PlaceSearch.tsx";
 import { Sources } from "../ui/Sources.tsx";
 import { TimeBar } from "../ui/TimeBar.tsx";
 import { useAnswer } from "../ui/useAnswer.ts";
+import { useTonight } from "../ui/useTonight.ts";
 import { countLit } from "./lit.ts";
 import { toAreas, toLabels, toLegs } from "./scene.ts";
 import { useCityData } from "./useCityData.ts";
 import { useCoveredEdges } from "./useCoveredEdges.ts";
 import { usePlayback } from "./usePlayback.ts";
-import { useTonight } from "./useTonight.ts";
+import { useWays } from "./useWays.ts";
 import "./App.css";
 
 /** 집을 정하기 전에 보여 줄 밤 */
@@ -39,14 +40,18 @@ const SEOUL = [
 /** 첫차가 다닐 때까지 */
 const NO_DEADLINE = hours(29);
 
+const FIRST_CHOICE: Choice = { home: 0, way: null, option: 0 };
+/** 지도에 비치는 시각은 이만큼마다 새로 고친다. */
+const REFRESH_MS = 15_000;
+
 export function App() {
   const { city, error } = useCityData();
-  const tonight = useTonight();
+  const tonight = useTonight(REFRESH_MS);
   const [plan, setPlan] = useState(openPlan);
   const [asking, setAsking] = useState<"mine" | "friend" | null>(null);
   const [picked, setPicked] = useState<Home | null>(null);
-  const [choice, setChoice] = useState<Choice>({ home: 0, journey: 0 });
-  /** 막대로 고른 시각. null이면 지금을 따라간다. */
+  const [choice, setChoice] = useState(FIRST_CHOICE);
+  /** 골라 본 시각. null이면 지금을 따라간다. */
   const [chosenTime, setChosenTime] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const playback = usePlayback(setChosenTime);
@@ -57,10 +62,16 @@ export function App() {
   const padding = useCoveredEdges({ side, sheet, timeBar });
 
   const isSample = homesOf(plan).length === 0;
-  const homes = useMemo(() => (isSample ? [SAMPLE] : homesOf(plan)), [isSample, plan]);
+  const { mine, friends } = plan;
+  const homes = useMemo(() => (isSample ? [SAMPLE] : homesOf({ mine, friends })), [isSample, mine, friends]);
   const day = plan.day ?? tonight.day;
-  const now = tonight.time >= EVENING && tonight.time <= DAWN ? tonight.time : null;
-  const time = chosenTime ?? now ?? hours(23);
+  /** 지금 시각. 오늘이 아닌 날을 보고 있으면 null */
+  const now = day === tonight.day ? tonight.time : null;
+  const nightNow = now !== null && now >= EVENING ? now : null;
+  /** 지도에 비치는 시각 */
+  const time = chosenTime !== null && chosenTime >= EVENING ? chosenTime : (nightNow ?? hours(23));
+  /** 나서 보는 시각. 시각표가 분 단위라 지금 시각의 초는 올림한다. */
+  const leave = chosenTime ?? (now === null ? hours(23) : Math.ceil(now / 60) * 60);
 
   const question = useMemo(
     () => ({ day, homes: homes.map((home) => home.place), deadline: plan.deadline ?? NO_DEADLINE }),
@@ -71,11 +82,16 @@ export function App() {
     "openTimetable",
     useMemo(() => ({ day }), [day])
   );
-  const journeys = useAnswer(
-    "findJourneys",
-    useMemo(() => picked && { ...question, place: picked.place }, [question, picked])
-  );
-  const ways = journeys.isFresh ? journeys.output : null;
+  const { everyone, options, way, option } = useWays({
+    question,
+    tomorrow: day === tonight.day ? tonight.tomorrow : DAY_AFTER[day],
+    place: picked?.place ?? null,
+    choice,
+    pace: plan.pace,
+    now,
+    leave
+  });
+  const journey = option?.journey;
 
   const lit = useMemo(() => curfews.output && countLit(curfews.output.curfews), [curfews.output]);
   const areas = useMemo(
@@ -86,16 +102,16 @@ export function App() {
   const labels = useMemo(() => (city.places ? toLabels(city.places, areas) : []), [city.places, areas]);
   const routes = useMemo(
     () =>
-      city.stops && picked && ways
-        ? ways
-            .flatMap((options, i) => {
+      city.stops && picked && everyone
+        ? everyone
+            .flatMap(({ last }, i) => {
               const isChosen = i === choice.home;
-              const way = options[isChosen ? choice.journey : 0];
-              return way ? [{ isChosen, legs: toLegs(city.stops!, picked.place, homes[i].place, way) }] : [];
+              const shown = isChosen ? journey : last[0];
+              return shown ? [{ isChosen, legs: toLegs(city.stops!, picked.place, homes[i].place, shown) }] : [];
             })
             .sort((a, b) => Number(a.isChosen) - Number(b.isChosen))
         : [],
-    [city.stops, picked, ways, choice, homes]
+    [city.stops, picked, everyone, choice.home, journey, homes]
   );
 
   const scene = useMemo<Scene>(
@@ -116,10 +132,15 @@ export function App() {
 
   useEffect(() => savePlan(plan), [plan]);
   useEffect(() => map.current!.flyTo([...SEOUL, ...question.homes], 0.05), [question.homes]);
-  // 고른 곳에서 집까지 가는 길이 다 보이게 한다.
+  // 고른 곳에서 집까지 가는 길이 다 보이게 한다. 같은 길의 시각만 바뀔 때는 움직이지 않는다.
+  const framed = useRef("");
   useEffect(() => {
-    if (routes.length > 0) map.current!.flyTo(routes.flatMap(({ legs }) => legs.flatMap(({ path }) => path)), 0.12);
-  }, [routes]);
+    const frame = routes.length > 0 ? JSON.stringify([picked, choice.home, way, option?.kind, choice.option]) : "";
+    if (frame && frame !== framed.current) {
+      map.current!.flyTo(routes.flatMap(({ legs }) => legs.flatMap(({ path }) => path)), 0.12);
+    }
+    framed.current = frame;
+  }, [routes, picked, choice, way, option]);
 
   // 처음 온 사람에게는 밤이 지나가는 모습을 한 번 보여 준다.
   const { play, stop } = playback;
@@ -134,7 +155,7 @@ export function App() {
 
   const pickPlace = (place: Point, name = city.gazetteer?.nameOf(place) ?? "") => {
     setPicked({ name, place });
-    setChoice({ home: 0, journey: 0 });
+    setChoice(FIRST_CHOICE);
     setAsking(null);
   };
   const changePlan = (change: Partial<Plan>) => {
@@ -157,9 +178,9 @@ export function App() {
     if (result === "copied") setNotice("링크를 복사했어요. 친구가 열면 자기 집을 더할 수 있어요.");
     if (result === "failed") setNotice("링크를 복사하지 못했어요. 다른 브라우저에서 열어 주세요.");
   };
-  const remind = (journey: Journey, home: Home) => {
-    const at = new Date(tonight.midnight.getTime() + journey.leave * 1000);
-    const details = `${home.name} ${formatTime(journey.arrive)} 도착`;
+  const remind = ({ leave, arrive }: Journey, home: Home) => {
+    const at = new Date(tonight.midnight.getTime() + leave * 1000);
+    const details = `${home.name} ${formatTime(arrive)} 도착`;
     saveFile(reminderFile({ title: `${picked!.name}에서 나설 시간`, details, at }));
   };
   useEffect(() => {
@@ -206,19 +227,40 @@ export function App() {
             onCancel={asking ? () => setAsking(null) : undefined}
           />
         )}
+        {plan.mine && !asking && (
+          <div className="origin">
+            <PlaceSearch
+              key={picked?.name}
+              label="나서는 곳"
+              placeholder="어디서 나서나요?"
+              gazetteer={city.gazetteer}
+              canLocate
+              onPick={({ name, place }) => pickPlace(place, name)}
+            />
+          </div>
+        )}
       </div>
 
       <main className="sheet" ref={sheet}>
         {picked ? (
           <PlaceCard
             name={picked.name}
+            place={picked.place}
             homes={homes}
-            journeys={ways}
-            stopNames={city.stops?.names ?? []}
+            everyone={everyone}
+            options={options}
+            way={way}
+            option={option}
+            stops={city.stops}
             time={time}
             now={now}
+            leave={leave}
+            isNow={chosenTime === null && now !== null}
+            pace={plan.pace}
             choice={choice}
             onChoose={setChoice}
+            onChangeLeave={changeTime}
+            onChangePace={(pace) => setPlan({ ...plan, pace })}
             onSetHome={plan.mine ? undefined : () => setMine(picked)}
             onRemind={remind}
             onClose={() => setPicked(null)}
@@ -231,10 +273,10 @@ export function App() {
       <div className="night-panel" ref={timeBar}>
         <TimeBar
           time={time}
-          now={now}
+          now={nightNow}
           lit={lit}
           isPlaying={playback.isPlaying}
-          onChange={(next) => changeTime(next === now ? null : next)}
+          onChange={(next) => changeTime(next === nightNow ? null : next)}
           onPlay={() => (playback.isPlaying ? stop() : play(time >= hours(25) ? hours(22) : time, hours(26)))}
         >
           {failure ? (
