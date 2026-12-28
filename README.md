@@ -1,4 +1,4 @@
-> **상태:** 배포 준비 중
+> **상태:** 운영 중 · [tonggeum.vercel.app](https://tonggeum.vercel.app)
 
 # 통금
 
