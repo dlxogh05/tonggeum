@@ -1,5 +1,6 @@
 import { NEVER } from "../engine/curfew.ts";
 import type { Journey } from "../engine/journey.ts";
+import type { Live } from "../live/approaching.ts";
 import { glowOf } from "../map/glow.ts";
 import { formatMeters, type Point } from "../network/geo.ts";
 import type { Stops } from "../network/network.ts";
@@ -23,6 +24,10 @@ export interface Option {
   journey: Journey;
   /** 집까지 못 가는 길이면 내린 곳에서 집까지 남은 거리 */
   metersLeft?: number;
+  /** 처음 탈 차가 지금 어디쯤 있는지. 모르면 null */
+  live?: Live | null;
+  /** 시각표와 달리 첫 차가 먼저 가 버리거나, 늦어서 갈아탈 차를 놓치는지 */
+  isBroken?: boolean;
 }
 
 export interface Choice {
@@ -44,6 +49,8 @@ interface Props {
   way: WayName;
   option: Option | null;
   stops: Stops | null;
+  /** 처음 탈 차를 지도에서 보여 준다. */
+  onShowLive(): void;
   /** 지도에 보이는 시각 */
   time: number;
   /** 지금 시각. 오늘이 아닌 날을 보고 있으면 null */
@@ -64,8 +71,9 @@ interface Props {
 
 /** 지도에서 누른 곳. 언제까지 있을 수 있고 어떻게 돌아가는지 */
 export function PlaceCard(props: Props) {
-  const { name, homes, everyone, choice, onSetHome, onClose } = props;
-  const latest = everyone?.[choice.home].last[0];
+  const { name, homes, everyone, options, onSetHome, onClose } = props;
+  const last = options.last?.[0];
+  const latest = last?.isBroken ? undefined : last?.journey;
   return (
     <article className="place-card" data-group={homes.length > 1 || undefined}>
       <header>
@@ -146,10 +154,12 @@ const NOT_FOUND: Record<WayName, string> = {
 };
 
 function WayPicker(props: WayProps) {
-  const { name, homes, options, way, option, stops, choice, latest, now, onChoose, onRemind } = props;
+  const { name, homes, options, way, option, stops, choice, now } = props;
+  const { onChoose, onShowLive, onRemind } = props;
   const home = homes[choice.home];
   const found = options[way];
-  const isMissed = now !== null && latest !== undefined && now > latest.leave;
+  const last = options.last?.[0];
+  const isMissed = last !== undefined && (last.live?.isGone || (now !== null && now > last.journey.leave));
   return (
     <>
       <ul className="ways" aria-label="가는 방법">
@@ -161,7 +171,9 @@ function WayPicker(props: WayProps) {
       </ul>
 
       {way === "rescue" && isMissed && option?.kind !== "dash" && (
-        <p className="missed">막차는 {formatTime(latest.leave)}에 끊겼어요.</p>
+        <p className="missed">
+          {last.live?.isGone ? "막차가 예정보다 일찍 갔어요." : `막차는 ${formatTime(last.journey.leave)}에 끊겼어요.`}
+        </p>
       )}
       {option && <Verdict {...props} option={option} />}
       {!option && (found ? <p className="verdict">{NOT_FOUND[way]}</p> : <p className="pending">길을 찾는 중이에요.</p>)}
@@ -170,8 +182,13 @@ function WayPicker(props: WayProps) {
       {found && found.length > 1 && (
         <ul className="options" aria-label="다른 길">
           {found.map((each, i) => (
-            <li key={each.kind + each.journey.leave}>
-              <button type="button" aria-pressed={each === option} onClick={() => onChoose({ ...choice, way, option: i })}>
+            <li key={i}>
+              <button
+                type="button"
+                aria-pressed={each === option}
+                data-gone={each.isBroken || undefined}
+                onClick={() => onChoose({ ...choice, way, option: i })}
+              >
                 <OptionName option={each} />
               </button>
             </li>
@@ -186,8 +203,12 @@ function WayPicker(props: WayProps) {
           home={option.metersLeft === undefined ? home.name : null}
           isDash={option.kind === "dash"}
           stopNames={stops?.names ?? []}
+          live={option.live}
+          onShowLive={onShowLive}
           onRemind={
-            ["easy", "last", "next"].includes(option.kind) ? () => onRemind(option.journey, home) : undefined
+            ["easy", "last", "next"].includes(option.kind) && !option.isBroken
+              ? () => onRemind(option.journey, home)
+              : undefined
           }
         />
       )}
@@ -210,7 +231,7 @@ function WayButton({ name, options, way, time, now, leave, isNow, onClick }: Way
     <button
       type="button"
       aria-pressed={name === way}
-      data-gone={(until !== null && now !== null && until < now) || undefined}
+      data-gone={first?.isBroken || (until !== null && now !== null && until < now) || undefined}
       onClick={onClick}
     >
       {LABELS[name]}
@@ -218,7 +239,7 @@ function WayButton({ name, options, way, time, now, leave, isNow, onClick }: Way
         <span style={{ color: glowOf(until - time) }}>
           <time>{formatTime(until)}</time>까지
         </span>
-      ) : first?.kind === "now" ? (
+      ) : first?.kind === "now" && !first.isBroken ? (
         <span>
           <time>{formatTime(first.journey.arrive)}</time> 도착
         </span>
@@ -252,7 +273,15 @@ function LeaveStepper({ leave, isNow, now, onChangeLeave }: WayProps) {
 
 function Verdict(props: WayProps & { option: Option }) {
   const { option, stops, time, now, leave, latest } = props;
-  const { kind, journey, metersLeft } = option;
+  const { kind, journey, metersLeft, live, isBroken } = option;
+  if (isBroken) {
+    return (
+      <p className="verdict broken">
+        <strong>{live?.isGone ? "막차가 지나간 뒤예요" : "갈아탈 차를 놓쳐요"}</strong>
+        {live?.isGone ? "예정보다 일찍 왔어요" : "첫 차가 늦게 오고 있어요"}
+      </p>
+    );
+  }
   if (kind === "now") {
     return (
       <p className="verdict">
@@ -280,7 +309,9 @@ function Verdict(props: WayProps & { option: Option }) {
         </strong>
         {now !== null && <Countdown until={journey.leave} />}
       </p>
-      {kind === "easy" && latest && <p className="reason">{compare(journey, latest)}</p>}
+      {kind === "easy" && latest && latest.leave - journey.leave >= 60 && (
+        <p className="reason">{compare(journey, latest)}</p>
+      )}
       {kind === "dash" && stops && <DashAdvice {...props} dash={journey} stops={stops} />}
     </>
   );

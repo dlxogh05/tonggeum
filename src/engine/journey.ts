@@ -1,6 +1,6 @@
 import type { Line } from "../network/format.ts";
 import { distance, type Point } from "../network/geo.ts";
-import { walkSeconds, type Network } from "../network/network.ts";
+import { pointOf, walkSeconds, type Network } from "../network/network.ts";
 import {
   curfewsAt,
   HOME_WALK_METERS,
@@ -11,7 +11,17 @@ import {
   type Curfews
 } from "./curfew.ts";
 import { explore, stepsTo, walkOut, type Arrival, type Boarding, type Step, type Walk } from "./explore.ts";
-import { arrival, departure, isExact, lastTrip, latestTrip, nextTrip, NO_TRIP, readyTime } from "./trips.ts";
+import {
+  arrival,
+  departure,
+  firstTrip,
+  isExact,
+  lastTrip,
+  latestTrip,
+  nextTrip,
+  NO_TRIP,
+  readyTime
+} from "./trips.ts";
 import { servicesOf, type Service } from "./visits.ts";
 
 /** 집까지 가는 길. 화면에는 toJourney로 풀어서 보인다. */
@@ -40,6 +50,8 @@ export interface Ride {
   stops: number[];
   depart: number;
   arrive: number;
+  /** 같은 노선의 첫차가 타는 곳에 오는 시각 */
+  opensAt: number;
   /** 이 차를 놓치면 같은 노선은 끝이다. */
   isLast: boolean;
   /** 배차간격(초). 있으면 depart는 차가 오는 시각이 아니라 기다리기 시작하는 시각이다. */
@@ -77,17 +89,17 @@ interface Limits {
   start?: Map<number, Arrival>;
 }
 
-/** leave에 place를 나서서 집에 가장 일찍 닿는 길 */
+/** leave에 place를 나서서 집에 가장 일찍 닿는 길. place는 정류장 번호여도 된다. */
 export function findRoute(
   network: Network,
-  place: Point,
+  place: number | Point,
   home: Point,
   leave: number,
-  { maxRides = MAX_RIDES, curfews, start = walkOut(network, place, leave) }: Limits = {}
+  { maxRides = MAX_RIDES, curfews, start = walkOut(network, pointOf(network, place), leave) }: Limits = {}
 ): Route | null {
   const by = curfews?.deadline ?? Infinity;
   let atHome: Arrival | undefined;
-  if (distance(place, home) <= HOME_WALK_METERS) {
+  if (distance(pointOf(network, place), home) <= HOME_WALK_METERS) {
     const seconds = walkSeconds(network, place, home);
     if (leave + seconds <= by) atHome = { time: leave + seconds, step: { mode: "walk", seconds } };
   }
@@ -177,14 +189,40 @@ function sameLine(network: Network, { pattern, boardAt, alightAt }: Boarding): S
   return servicesOf(network, lines[patterns.line[pattern]], from, to);
 }
 
+/** 처음 타는 차가 comesAt에 온다는 것을 알 때의 길. 내릴 곳까지는 그대로 가고 거기서부터 다시 찾는다. */
+export function retime(network: Network, { leave, legs }: Journey, home: Point, comesAt: number): Journey | null {
+  const first = legs.findIndex((leg) => leg.mode === "ride");
+  const ride = legs[first] as Ride;
+  const arrive = comesAt + (ride.arrive - ride.depart - (ride.wait ?? 0));
+  const onward = findOnward(network, ride.stops.at(-1)!, home, arrive);
+  if (!onward) return null;
+  const rest = toJourney(network, onward);
+  const seen: Ride = { ...ride, depart: comesAt, arrive, wait: undefined };
+  return { leave, arrive: rest.arrive, legs: [...legs.slice(0, first), seen, ...rest.legs] };
+}
+
+/** time에 stop에서 내려 집까지 이어 가는 길 */
+function findOnward(network: Network, stop: number, home: Point, time: number): Route | null {
+  const { walks } = network;
+  const start = new Map<number, Arrival>([[stop, { time, step: { mode: "walk", seconds: 0 } }]]);
+  for (let w = walks.start[stop]; w < walks.start[stop + 1]; w++) {
+    const seconds = walks.seconds[w];
+    start.set(walks.to[w], { time: time + seconds, step: { mode: "walk", seconds } });
+  }
+  const route = findRoute(network, stop, home, time, { start });
+  return route && { ...route, steps: route.steps.filter((step) => step.mode !== "walk" || step.seconds > 0) };
+}
+
 /** 다음 날 시각표에서 찾은 길을 오늘 밤에 이어지는 시각으로 옮긴다. */
 export function delay({ leave, arrive, legs }: Journey, seconds: number): Journey {
   return {
     leave: leave + seconds,
     arrive: arrive + seconds,
-    legs: legs.map((leg) =>
-      leg.mode === "walk" ? leg : { ...leg, depart: leg.depart + seconds, arrive: leg.arrive + seconds }
-    )
+    legs: legs.map((leg) => {
+      if (leg.mode === "walk") return leg;
+      const { depart, arrive, opensAt } = leg;
+      return { ...leg, depart: depart + seconds, arrive: arrive + seconds, opensAt: opensAt + seconds };
+    })
   };
 }
 
@@ -201,6 +239,7 @@ function toRide(network: Network, { pattern, trip, boardAt, alightAt }: Boarding
   const stops = patterns.stops.subarray(patterns.start[pattern], patterns.start[pattern + 1]);
   const turn = patterns.turn[pattern];
   const depart = departure(patterns, pattern, trip, boardAt);
+  const [first, last] = serviceHours(network, line, stops[boardAt], stops[alightAt]);
   const knowsTime = isExact(patterns, pattern, trip);
   return {
     mode: "ride",
@@ -209,19 +248,21 @@ function toRide(network: Network, { pattern, trip, boardAt, alightAt }: Boarding
     stops: [...stops.subarray(boardAt, alightAt + 1)],
     depart,
     arrive: arrival(patterns, pattern, trip, alightAt) - (knowsTime ? patterns.lag[pattern] : 0),
-    isLast: depart === lastDeparture(network, line, stops[boardAt], stops[alightAt]),
+    opensAt: first,
+    isLast: depart === last,
     wait: knowsTime ? undefined : patterns.every[pattern],
     estimated: patterns.estimated[pattern] === 1,
     approach: approachTo(network, pattern, boardAt)
   };
 }
 
-function lastDeparture(network: Network, line: Line, from: number, to: number): number {
+/** from에서 to로 가는 이 노선의 첫차와 막차가 from을 떠나는 시각 */
+function serviceHours(network: Network, line: Line, from: number, to: number): [number, number] {
   const { patterns } = network;
-  const departures = servicesOf(network, line, from, to).map(({ pattern, boardAt }) =>
-    departure(patterns, pattern, lastTrip(patterns, pattern), boardAt)
-  );
-  return Math.max(...departures);
+  const services = servicesOf(network, line, from, to);
+  const departures = (tripOf: typeof firstTrip) =>
+    services.map(({ pattern, boardAt }) => departure(patterns, pattern, tripOf(patterns, pattern), boardAt));
+  return [Math.min(...departures(firstTrip)), Math.max(...departures(lastTrip))];
 }
 
 /** 다가오는 차가 이보다 멀리 있으면 지도에 그리지 않는다. */

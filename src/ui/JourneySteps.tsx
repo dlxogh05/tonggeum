@@ -1,10 +1,12 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { Journey, Ride, Walk } from "../engine/journey.ts";
+import { firstRide, type Live } from "../live/approaching.ts";
 import { shortNameOf } from "../places/gazetteer.ts";
 import { formatDuration, formatTime } from "../plan/clock.ts";
 import { Icon } from "./Icon.tsx";
 import { LineBadge } from "./LineBadge.tsx";
 import { lineColors } from "./lines.ts";
+import { LiveStatus } from "./LiveStatus.tsx";
 import "./JourneySteps.css";
 
 interface Props {
@@ -16,14 +18,19 @@ interface Props {
   isDash?: boolean;
   /** 정류장 이름 */
   stopNames: readonly string[];
+  /** 처음 탈 차가 지금 어디쯤 있는지 */
+  live?: Live | null;
+  onShowLive?(): void;
   /** 있으면 나설 시간을 달력에 넣는 단추를 보인다. */
   onRemind?(): void;
 }
 
 /** 나서서 집에 닿을 때까지 */
-export function JourneySteps({ journey, from, home, isDash = false, stopNames, onRemind }: Props) {
+export function JourneySteps(props: Props) {
+  const { journey, from, home, isDash = false, stopNames, live, onShowLive, onRemind } = props;
   const isEstimated = journey.legs.some((leg) => leg.mode === "ride" && leg.estimated);
   const readyTimes = readyTimesOf(journey);
+  const first = firstRide(journey);
   return (
     <ol className="journey-steps">
       <li className="end">
@@ -40,7 +47,9 @@ export function JourneySteps({ journey, from, home, isDash = false, stopNames, o
           {leg.mode === "walk" ? (
             <WalkStep walk={leg} isRunning={isDash && i === 0} />
           ) : (
-            <RideStep ride={leg} readyAt={readyTimes[i]} stopNames={stopNames} />
+            <RideStep ride={leg} readyAt={readyTimes[i]} stopNames={stopNames}>
+              {live && leg === first && <LiveStatus live={live} onShow={onShowLive!} />}
+            </RideStep>
           )}
         </li>
       ))}
@@ -86,7 +95,14 @@ function WalkStep({ walk, isRunning }: { walk: Walk; isRunning: boolean }) {
 /** 이보다 오래 기다려야 하면 알려 준다. */
 const LONG_WAIT = 5 * 60;
 
-function RideStep({ ride, readyAt, stopNames }: { ride: Ride; readyAt: number; stopNames: readonly string[] }) {
+interface RideStepProps {
+  ride: Ride;
+  readyAt: number;
+  stopNames: readonly string[];
+  children: ReactNode;
+}
+
+function RideStep({ ride, readyAt, stopNames, children }: RideStepProps) {
   const wait = ride.depart - readyAt;
   const nameOf = (stop: number) => shortNameOf(stopNames[stop]);
   return (
@@ -104,6 +120,7 @@ function RideStep({ ride, readyAt, stopNames }: { ride: Ride; readyAt: number; s
           : wait >= LONG_WAIT && `${formatDuration(wait)} 기다려요 · `}
         {ride.stops.length - 1}개 {ride.line.kind === "지하철" ? "역" : "정류장"}
       </p>
+      {children}
       <p className="alight">
         <Time at={ride.arrive} isEstimated={ride.estimated} />
         {nameOf(ride.stops.at(-1)!)}

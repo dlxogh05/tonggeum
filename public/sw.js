@@ -2,6 +2,8 @@
 
 const CACHE = "tonggeum";
 const PAGE = self.registration.scope;
+/** 실시간 정보는 남겨 두지 않는다. */
+const LIVE = `${PAGE}api/`;
 /** 신호가 약해 이만큼 기다려도 답이 없으면 남겨 둔 화면을 연다. */
 const PATIENCE_MS = 3000;
 
@@ -10,7 +12,7 @@ self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim(
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
-  if (request.method !== "GET" || !request.url.startsWith(PAGE)) return;
+  if (request.method !== "GET" || !request.url.startsWith(PAGE) || request.url.startsWith(LIVE)) return;
   event.respondWith(request.mode === "navigate" ? openPage(request) : openFile(request));
 });
 

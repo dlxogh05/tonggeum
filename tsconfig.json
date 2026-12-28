@@ -17,5 +17,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "pipeline", "tests", "vite.config.ts"]
+  "include": ["src", "api", "pipeline", "tests", "vite.config.ts"]
 }

@@ -20,7 +20,7 @@ import { TimeBar } from "../ui/TimeBar.tsx";
 import { useAnswer } from "../ui/useAnswer.ts";
 import { useTonight } from "../ui/useTonight.ts";
 import { countLit } from "./lit.ts";
-import { toAreas, toLabels, toLegs } from "./scene.ts";
+import { toAreas, toFleet, toLabels, toLegs } from "./scene.ts";
 import { useCityData } from "./useCityData.ts";
 import { useCoveredEdges } from "./useCoveredEdges.ts";
 import { usePlayback } from "./usePlayback.ts";
@@ -83,6 +83,7 @@ export function App() {
     useMemo(() => ({ day }), [day])
   );
   const { everyone, options, way, option } = useWays({
+    stops: city.stops,
     question,
     tomorrow: day === tonight.day ? tonight.tomorrow : DAY_AFTER[day],
     place: picked?.place ?? null,
@@ -92,6 +93,8 @@ export function App() {
     leave
   });
   const journey = option?.journey;
+  const live = option?.live;
+  const fleet = useMemo(() => (live && city.stops ? toFleet(city.stops, live) : null), [live, city.stops]);
 
   const lit = useMemo(() => curfews.output && countLit(curfews.output.curfews), [curfews.output]);
   const areas = useMemo(
@@ -125,22 +128,24 @@ export function App() {
       homes: question.homes,
       hasMine: isSample || plan.mine !== null,
       place: picked?.place ?? null,
-      routes
+      routes,
+      fleet
     }),
-    [city, curfews.output, traffic.output, labels, time, question.homes, isSample, plan.mine, picked, routes]
+    [city, curfews.output, traffic.output, labels, time, question.homes, isSample, plan.mine, picked, routes, fleet]
   );
 
   useEffect(() => savePlan(plan), [plan]);
   useEffect(() => map.current!.flyTo([...SEOUL, ...question.homes], 0.05), [question.homes]);
   // 고른 곳에서 집까지 가는 길이 다 보이게 한다. 같은 길의 시각만 바뀔 때는 움직이지 않는다.
-  const framed = useRef("");
+  const frame = routes.length > 0 && JSON.stringify([picked, choice.home, way, option?.kind, choice.option]);
   useEffect(() => {
-    const frame = routes.length > 0 ? JSON.stringify([picked, choice.home, way, option?.kind, choice.option]) : "";
-    if (frame && frame !== framed.current) {
-      map.current!.flyTo(routes.flatMap(({ legs }) => legs.flatMap(({ path }) => path)), 0.12);
-    }
-    framed.current = frame;
-  }, [routes, picked, choice, way, option]);
+    if (frame) map.current!.flyTo(routes.flatMap(({ legs }) => legs.flatMap(({ path }) => path)), 0.12);
+  }, [frame]);
+  // 탈 차가 오고 있으면 그 차까지 넣어서 보여 준다.
+  const isComing = fleet !== null;
+  useEffect(() => {
+    if (frame && fleet) map.current!.widen([fleet.vehicles[0].place]);
+  }, [frame, isComing]);
 
   // 처음 온 사람에게는 밤이 지나가는 모습을 한 번 보여 준다.
   const { play, stop } = playback;
@@ -252,6 +257,7 @@ export function App() {
             way={way}
             option={option}
             stops={city.stops}
+            onShowLive={() => fleet && map.current!.flyTo([fleet.vehicles[0].place, ...fleet.path], 0.3)}
             time={time}
             now={now}
             leave={leave}

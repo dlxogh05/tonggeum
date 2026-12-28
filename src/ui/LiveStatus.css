@@ -1,0 +1,46 @@
+/* 노선 색 점이 앞에 붙은 한 줄. 색은 JourneySteps가 정해 준다. */
+.live-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: fit-content;
+  min-height: 2.75rem;
+  margin-block: 0.125rem;
+  padding: 0.25rem 0.625rem 0.25rem 0.75rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--ink-soft);
+  text-align: start;
+  line-height: 1.35;
+
+  &::before {
+    content: "";
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--line-color);
+  }
+
+  & strong {
+    color: var(--ink);
+  }
+
+  & small {
+    display: block;
+    color: var(--ink-dim);
+    font-size: 0.8125rem;
+  }
+
+  & .icon {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    color: var(--ink-dim);
+  }
+}
+
+button.live-status:hover .icon {
+  color: var(--ink);
+}

@@ -13,6 +13,8 @@ export interface Tasks {
   findWays(question: { question: Question; place: Point; pace: number }): Ways[];
   /** leave에 나서면 언제 집에 닿는지. 갈 수 없으면 null */
   findDeparture(question: { trip: Trip; leave: number }): Journey | null;
+  /** 처음 타는 차가 실제로 오는 시각을 알 때 다시 셈한 길. 갈아탈 차를 놓치면 null */
+  findSighted(question: { trip: Trip; sightings: Map<number, Sighting> }): Map<number, Journey | null>;
   /** 막차를 놓치고 missedAt부터 할 수 있는 것 */
   findFallback(question: { trip: Trip; tomorrow: DayType; missedAt: number }): Fallback;
 }
@@ -28,6 +30,12 @@ export interface Trip {
   day: DayType;
   place: Point;
   home: Point;
+}
+
+/** 시각표로 찾은 길과, 거기서 처음 타는 차가 실제로 오는 시각 */
+export interface Sighting {
+  journey: Journey;
+  comesAt: number;
 }
 
 /** 집 한 곳에 돌아가는 길 */

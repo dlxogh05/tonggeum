@@ -1,13 +1,15 @@
 import { NEVER } from "../engine/curfew.ts";
 import type { Journey } from "../engine/journey.ts";
 import type { Meeting } from "../engine/meeting.ts";
+import type { Live } from "../live/approaching.ts";
 import type { Label } from "../map/labels.ts";
-import type { RouteLeg } from "../map/markers.ts";
+import type { Fleet, RouteLeg } from "../map/markers.ts";
 import { toPlane, type Point } from "../network/geo.ts";
 import type { PlacesFile } from "../network/format.ts";
 import { pointOf, type Stops } from "../network/network.ts";
 import type { Home } from "../plan/plan.ts";
 import type { Area } from "../ui/AreaList.tsx";
+import { lineColors, lineLabel } from "../ui/lines.ts";
 
 /** 번화가마다 나서야 하는 시각을 붙인다. */
 export function toAreas({ areas }: PlacesFile, meetings: readonly Meeting[], homes: readonly Home[]): Area[] {
@@ -29,6 +31,18 @@ export function toLabels({ districts, suburbs, neighborhoods }: PlacesFile, area
       .map((at): Label => ({ name: at.name, place: toPlane(at), kind: "district" })),
     ...neighborhoods.map((at): Label => ({ name: at.name, place: toPlane(at), kind: "neighborhood" }))
   ];
+}
+
+/** 타러 가는 노선의 차들을 지도에 놓는다. 탈 차를 모르면 가장 가까이 온 차를 앞세운다. */
+export function toFleet(stops: Stops, { ride: { line, approach }, vehicles, mine }: Live): Fleet | null {
+  const shown = mine ?? vehicles[0];
+  if (!shown) return null;
+  return {
+    label: lineLabel(line),
+    ...lineColors(line),
+    path: approach.slice(-Math.max(shown.stopsAway, 1)).map(({ stop }) => pointOf(stops, stop)),
+    vehicles: [shown, ...vehicles.filter((vehicle) => vehicle !== shown)]
+  };
 }
 
 /** 귀갓길을 지도에 그을 선으로 바꾼다. */

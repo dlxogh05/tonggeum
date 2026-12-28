@@ -5,7 +5,7 @@ import type { Padding } from "./camera.ts";
 import { MapView, type Scene } from "./mapView.ts";
 import "./CityMap.css";
 
-export type CityMapHandle = Pick<MapView, "flyTo">;
+export type CityMapHandle = Pick<MapView, "flyTo" | "widen">;
 
 interface Props {
   scene: Scene;
@@ -33,7 +33,14 @@ export function CityMap({ scene, padding, onPick, ref }: Props) {
   }, []);
   useEffect(() => view.current!.setPadding(padding), [padding]);
   useEffect(() => view.current!.show(scene), [scene]);
-  useImperativeHandle(ref, () => ({ flyTo: (places, maxZoom) => view.current!.flyTo(places, maxZoom) }), []);
+  useImperativeHandle(
+    ref,
+    () => ({
+      flyTo: (places, maxZoom) => view.current!.flyTo(places, maxZoom),
+      widen: (places) => view.current!.widen(places)
+    }),
+    []
+  );
 
   const onKeyDown = (event: KeyboardEvent) => {
     const map = view.current!;

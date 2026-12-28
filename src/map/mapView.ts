@@ -6,7 +6,7 @@ import { between, fit, middleOf, pan, toPlace, toScreen, zoomAt, type Camera, ty
 import { listenGestures } from "./gestures.ts";
 import { isLit, Labels, type Label } from "./labels.ts";
 import { Lights } from "./lights.ts";
-import { drawHome, drawPlace, drawRoute, markerBox, type Route } from "./markers.ts";
+import { drawFleet, drawHome, drawPlace, drawRoute, markerBox, type Fleet, type Route } from "./markers.ts";
 import { readPalette } from "./palette.ts";
 
 /** 지도에 보일 것 */
@@ -25,25 +25,30 @@ export interface Scene {
   place: Point | null;
   /** 뒤에 있을수록 위에 그린다. */
   routes: readonly Route[];
+  /** 처음 탈 차가 지금 어디쯤 있는지 */
+  fleet: Fleet | null;
 }
 
 /** 불빛이 집에서 지도 끝까지 퍼지는 거리와 시간 */
 const WAVE_METERS = 130_000;
 const WAVE_MS = 1800;
 const FLIGHT_MS = 900;
+/** 차가 앞에 있던 자리에서 새 자리로 옮겨 가는 시간 */
+const DRIVE_MS = 1200;
 /** 정류장 이름은 이만큼 다가갔을 때 화면 안의 것만 찾는다. */
 const STOP_LABEL_ZOOM = 0.5;
 
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);
 
-type Layer = "base" | "lights" | "names";
-const ALL_LAYERS: readonly Layer[] = ["base", "lights", "names"];
+type Layer = "base" | "lights" | "names" | "fleet";
+const ALL_LAYERS: readonly Layer[] = ["base", "lights", "names", "fleet"];
 
-/** 캔버스 세 장을 겹쳐 그리는 지도. 바뀐 장만 다시 그린다. */
+/** 캔버스 네 장을 겹쳐 그리는 지도. 바뀐 장만 다시 그린다. */
 export class MapView {
   private readonly canvases: Record<Layer, HTMLCanvasElement>;
   private readonly base: CanvasRenderingContext2D;
   private readonly names: CanvasRenderingContext2D;
+  private readonly fleetContext: CanvasRenderingContext2D;
   private readonly palette;
   private readonly labels = new Labels();
   private readonly cleanUps: (() => void)[] = [];
@@ -56,17 +61,21 @@ export class MapView {
   private framed: { places: readonly Point[]; maxZoom: number } | null = null;
   private viewport: Viewport = { width: 1, height: 1, padding: { top: 0, right: 0, bottom: 0, left: 0 } };
   private wave = { from: { x: 0, y: 0 }, meters: WAVE_METERS };
+  /** 움직이는 가운데 지금 그릴 자리 */
+  private fleet: Fleet | null = null;
   private stopWave = () => {};
   private stopFlight = () => {};
+  private stopDrive = () => {};
   private isFlying = false;
   private stale = new Set<Layer>();
   private frame = 0;
 
   constructor(root: HTMLElement, handlers: { onTap(place: Point): void }) {
     const layer = () => root.appendChild(document.createElement("canvas"));
-    this.canvases = { base: layer(), lights: layer(), names: layer() };
+    this.canvases = { base: layer(), lights: layer(), names: layer(), fleet: layer() };
     this.base = this.canvases.base.getContext("2d", { alpha: false })!;
     this.names = this.canvases.names.getContext("2d")!;
+    this.fleetContext = this.canvases.fleet.getContext("2d")!;
     this.palette = readPalette(root);
     this.resize(root.clientWidth, root.clientHeight);
 
@@ -104,6 +113,7 @@ export class MapView {
   destroy(): void {
     this.stopWave();
     this.stopFlight();
+    this.stopDrive();
     cancelAnimationFrame(this.frame);
     for (const cleanUp of this.cleanUps) cleanUp();
     for (const canvas of Object.values(this.canvases)) canvas.remove();
@@ -123,6 +133,7 @@ export class MapView {
     }
     if (isChanged("curfews", "traffic", "stops", "time")) this.redraw("lights");
     if (isChanged("labels", "homes", "hasMine", "place", "routes", "stops")) this.redraw("names");
+    if (isChanged("fleet")) this.drive(scene.fleet);
     if (isChanged("time") && scene.labels.some(({ until }) => isLit(until, scene.time) !== isLit(until, before?.time))) {
       this.redraw("names");
     }
@@ -150,6 +161,11 @@ export class MapView {
       this.isFlying = progress < 1;
       this.move(between(from, fit(this.viewport, places, maxZoom), easeInOut(progress)));
     });
+  }
+
+  /** 보여 주던 곳에 더해 이곳들도 보이게 한다. 지도를 손으로 움직인 뒤라면 그대로 둔다. */
+  widen(places: readonly Point[]): void {
+    if (this.framed) this.flyTo([...this.framed.places, ...places], this.framed.maxZoom);
   }
 
   zoomBy(factor: number, spot = middleOf(this.viewport)): void {
@@ -187,6 +203,24 @@ export class MapView {
     });
   }
 
+  /** 새로 알게 된 자리까지 차들을 몰고 간다. */
+  private drive(to: Fleet | null): void {
+    this.stopDrive();
+    const from = new Map(this.fleet?.vehicles.map(({ id, place }) => [id, place]));
+    this.stopDrive = animate(DRIVE_MS, (progress) => {
+      const rest = 1 - easeInOut(progress);
+      this.fleet = to && {
+        ...to,
+        vehicles: to.vehicles.map((vehicle) => {
+          const { x, y } = vehicle.place;
+          const start = from.get(vehicle.id) ?? vehicle.place;
+          return { ...vehicle, place: { x: x + (start.x - x) * rest, y: y + (start.y - y) * rest } };
+        })
+      };
+      this.redraw("fleet");
+    });
+  }
+
   private move(camera: Camera): void {
     this.camera = camera;
     this.redraw(...ALL_LAYERS);
@@ -199,13 +233,15 @@ export class MapView {
     for (const [canvas, ratio] of [
       [this.canvases.base, sharp],
       [this.canvases.lights, Math.min(sharp, 2)],
-      [this.canvases.names, sharp]
+      [this.canvases.names, sharp],
+      [this.canvases.fleet, sharp]
     ] as const) {
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
     }
     this.base.scale(sharp, sharp);
     this.names.scale(sharp, sharp);
+    this.fleetContext.scale(sharp, sharp);
     if (this.framed && !this.isFlying) this.camera = fit(this.viewport, this.framed.places, this.framed.maxZoom);
     // 크기를 바꾸면 캔버스가 비므로 다음 차례를 기다리지 않고 그린다.
     this.redraw(...ALL_LAYERS);
@@ -229,6 +265,10 @@ export class MapView {
       else this.redraw("lights");
     }
     if (stale.has("names")) this.drawNames(scene, camera);
+    if (stale.has("fleet")) {
+      this.fleetContext.clearRect(0, 0, viewport.width, viewport.height);
+      if (this.fleet) drawFleet(this.fleetContext, camera, viewport, palette, this.fleet);
+    }
   }
 
   private drawNames(scene: Scene, camera: Camera): void {

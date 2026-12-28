@@ -1,12 +1,16 @@
 import { useMemo } from "react";
 import type { Journey } from "../engine/journey.ts";
+import { canCatch, lastCallOf, type Live } from "../live/approaching.ts";
 import type { DayType } from "../network/format.ts";
 import type { Point } from "../network/geo.ts";
+import type { Stops } from "../network/network.ts";
 import type { Choice, Option, WayName } from "../ui/PlaceCard.tsx";
 import { useAnswer } from "../ui/useAnswer.ts";
-import type { Fallback, Question, Ways } from "../worker/messages.ts";
+import type { Fallback, Question, Trip, Ways } from "../worker/messages.ts";
+import { useLive } from "./useLive.ts";
 
 interface Situation {
+  stops: Stops | null;
   question: Question;
   tomorrow: DayType;
   /** 나서는 곳. 아직 고르지 않았으면 null */
@@ -30,14 +34,13 @@ export interface Shown {
 }
 
 /** place에서 집에 가는 여러 방법을 작업자에게 물어 모은다. */
-export function useWays({ question, tomorrow, place, choice, pace, now, leave }: Situation): Shown {
+export function useWays({ stops, question, tomorrow, place, choice, pace, now, leave }: Situation): Shown {
   const journeys = useAnswer(
     "findWays",
     useMemo(() => place && { question, place, pace }, [question, place, pace])
   );
   const everyone = journeys.to?.question === question && journeys.to.place === place ? journeys.output : null;
   const ways = everyone?.[choice.home] ?? null;
-  const latest = ways?.last[0];
 
   const home = question.homes[choice.home];
   const trip = useMemo(() => place && { day: question.day, place, home }, [question.day, place, home]);
@@ -45,10 +48,28 @@ export function useWays({ question, tomorrow, place, choice, pace, now, leave }:
     "findDeparture",
     useMemo(() => trip && { trip, leave }, [trip, leave])
   );
+  const isDepartureKnown = departure.to?.trip === trip;
+  const departing = isDepartureKnown ? departure.output : null;
 
-  const isMissed = ways !== null && (!latest || (now !== null && now > latest.leave));
+  const scheduled = useMemo(
+    () => [
+      toOption("now", departing),
+      toOption("easy", ways?.easy),
+      toOption("dash", ways?.dash),
+      ...(ways?.last ?? []).map((journey) => toOption("last", journey))
+    ],
+    [departing, ways]
+  );
+  const watched = choice.way === "rescue" ? "dash" : (choice.way ?? "last");
+  const [next, easy, dash, ...lastOptions] = useSighted(trip, scheduled, { stops, now, watched });
+  // 첫 차가 늦거나 먼저 가 버려서 못 쓰게 된 길은 뒤로 미룬다.
+  const last = compact(lastOptions).sort((a, b) => Number(a.isBroken) - Number(b.isBroken));
+  const latest = last[0] ?? null;
+
+  const isMissed = ways !== null && (!latest || latest.live?.isGone || (now !== null && now > latest.journey.leave));
   const way = choice.way ?? (isMissed ? "rescue" : "last");
-  const lastChance = ways && (ways.dash ?? latest);
+  // 막차가 먼저 가 버렸어도 시각표에는 남아 있으니, 그 막차 뒤부터 찾는다.
+  const lastChance = ways?.dash ?? ways?.last[0];
   const missedAt = lastChance ? Math.max(leave, lastChance.leave + 60) : leave;
   const needsFallback = ways !== null && way === "rescue";
   const fallback = useAnswer(
@@ -58,31 +79,88 @@ export function useWays({ question, tomorrow, place, choice, pace, now, leave }:
       [trip, needsFallback, tomorrow, missedAt]
     )
   );
+  const waits = useMemo(
+    () => (fallback.output && fallback.to?.trip === trip ? listWaits(fallback.output) : null),
+    [fallback.output, fallback.to, trip]
+  );
+  const waitLives = useLive(waits ?? NOTHING, { stops, now, watched: "next" });
 
+  const dashes = dash && isWorthRunning(dash, latest, now) ? [dash] : [];
   const options: Shown["options"] = {
-    now: departure.to?.trip === trip ? list("now", departure.output) : null,
-    easy: ways && list("easy", ways.easy),
-    last: ways && list("last", ...ways.last),
-    rescue: ways && listRescues(ways, fallback.to?.trip === trip ? fallback.output : null, now)
+    now: isDepartureKnown ? listDepartures(next, latest, leave) : null,
+    easy: ways && compact([easy]),
+    last: ways && last,
+    rescue: waits
+      ? [...dashes, ...waits.map((option, i) => ({ ...option, live: waitLives[i], isBroken: waitLives[i]?.isGone }))]
+      : dashes.length > 0
+        ? dashes
+        : null
   };
-  const found = options[way];
-  return { everyone, options, way, option: found?.[choice.option] ?? found?.[0] ?? null };
+  return { everyone, options, way, option: options[way]?.[choice.option] ?? options[way]?.[0] ?? null };
 }
 
-const list = (kind: Option["kind"], ...journeys: (Journey | null)[]): Option[] =>
-  journeys.flatMap((journey) => (journey ? [{ kind, journey }] : []));
+const NOTHING: never[] = [];
+
+const toOption = (kind: Option["kind"], journey: Journey | null | undefined): Option | null =>
+  journey ? { kind, journey } : null;
+
+const compact = (options: readonly (Option | null)[]) => options.filter((option) => option !== null);
+
+/** 시각표로 찾은 길마다, 처음 탈 차가 실제로 오는 시각에 맞춰 고친다. */
+function useSighted(
+  trip: Trip | null,
+  options: readonly (Option | null)[],
+  watch: { stops: Stops | null; now: number | null; watched: Option["kind"] }
+): (Option | null)[] {
+  const lives = useLive(options, watch);
+  const sighted = useAnswer(
+    "findSighted",
+    useMemo(() => {
+      const sightings = options.flatMap((option, i) => {
+        const comesAt = lives[i]?.mine?.arrival ?? null;
+        return option && comesAt !== null ? [[i, { journey: option.journey, comesAt }] as const] : [];
+      });
+      return trip && sightings.length > 0 ? { trip, sightings: new Map(sightings) } : null;
+    }, [trip, options, lives])
+  );
+  const found = sighted.to?.trip === trip ? sighted.output : null;
+  const { now } = watch;
+  return useMemo(
+    () => options.map((option, i) => option && adjust(option, lives[i], lives[i]?.mine ? found?.get(i) : undefined, now)),
+    [options, lives, found, now]
+  );
+}
+
+/** actual은 처음 탈 차가 실제로 오는 시각으로 다시 셈한 길. 갈아탈 차를 놓치면 null, 아직 모르면 undefined */
+function adjust(
+  { kind, journey }: Option,
+  live: Live | null,
+  actual: Journey | null | undefined,
+  now: number | null
+): Option {
+  const isBroken = actual === null || live?.isGone === true;
+  const lastCall = live && !isBroken && now !== null ? lastCallOf(live, journey.leave, now) : journey.leave;
+  // 지금 나서는 길은 나서는 시각이 정해져 있고, 편한 길은 마감이 지난 뒤까지 붙들고 있을 까닭이 없다.
+  const leave = kind === "now" ? journey.leave : kind === "easy" ? Math.min(lastCall, journey.leave) : lastCall;
+  return { kind, journey: { ...(actual ?? journey), leave }, live, isBroken };
+}
+
+/** leave에 나서는 길. 시각표로는 끊겼어도 막차가 늦게 와서 탈 수 있으면 그 차를 탄다. */
+function listDepartures(next: Option | null, latest: Option | null, leave: number): Option[] {
+  const mine = latest?.live?.mine;
+  const isCatchable = latest && mine && !latest.isBroken && canCatch(mine, leave + latest.live!.walk);
+  const late: Option | null = isCatchable ? { ...latest, kind: "now", journey: { ...latest.journey, leave } } : null;
+  const isLateBetter = late && (!next || next.isBroken || late.journey.arrive < next.journey.arrive);
+  return compact([isLateBetter ? late : next]);
+}
 
 /** 뛰어도 이만큼을 못 벌면 권하지 않는다. */
 const DASH_WORTH = 60;
 
-function listRescues({ dash, last: [latest] }: Ways, fallback: Fallback | null, now: number | null): Option[] | null {
-  const isWorthwhile = dash && (!latest || dash.leave >= latest.leave + DASH_WORTH) && (now === null || now <= dash.leave);
-  const dashes = isWorthwhile ? list("dash", dash) : [];
-  if (!fallback) return dashes.length > 0 ? dashes : null;
-  const { shortcut, next } = fallback;
-  return [
-    ...dashes,
-    ...list("shortcut", shortcut).map((option) => ({ ...option, metersLeft: shortcut!.meters })),
-    ...list("next", next)
-  ];
+function isWorthRunning(dash: Option, latest: Option | null, now: number | null): boolean {
+  if (dash.isBroken || (now !== null && now > dash.journey.leave)) return false;
+  return !latest || latest.isBroken || dash.journey.leave >= latest.journey.leave + DASH_WORTH;
 }
+
+const listWaits = ({ shortcut, next }: Fallback): Option[] =>
+  compact([shortcut && { kind: "shortcut", journey: shortcut, metersLeft: shortcut.meters }, toOption("next", next)]);

@@ -1,0 +1,228 @@
+import type { LiveBus, LiveBuses, LiveTrain, LiveTrains } from "../src/live/live.ts";
+
+/**
+ * 다가오는 차가 어디쯤 왔는지 공공데이터에 물어 한 가지 꼴로 답한다. 인증키가 브라우저에 드러나지 않게 서버를 거친다.
+ *
+ *   GET /api/live?route=S100100025&stop=23   노선 번호와 타는 곳의 순번. 맨 앞 글자가 지역이다(S 서울 · G 경기 · I 인천).
+ *   GET /api/live?station=강남                지하철역
+ *
+ * 베르셀이 이 파일 하나만 따로 돌리므로 다른 파일은 형만 빌려 쓴다.
+ */
+export default {
+  async fetch(request: Request): Promise<Response> {
+    const { searchParams } = new URL(request.url);
+    const [, region, id] = /^([SGI])(\d{9}|ICB\d{9})$/.exec(searchParams.get("route") ?? "") ?? [];
+    const stop = Number(searchParams.get("stop"));
+    const station = searchParams.get("station") ?? "";
+    try {
+      if (region && stop > 0) return answer(await busesTo[region as Region](id, stop));
+      if (/^[가-힣\w().· ]{1,20}$/.test(station)) return answer({ trains: await trainsTo(station) });
+      return Response.json({ error: "route와 stop, 또는 station이 있어야 해요." }, { status: 400 });
+    } catch (error) {
+      // 요청 주소에 인증키가 들어 있으므로 까닭은 이름만 적는다.
+      console.error("실시간 정보를 받지 못했어요.", error instanceof Upstream ? error.message : (error as Error).name);
+      return Response.json({ error: "실시간 정보를 받지 못했어요." }, { status: 502 });
+    }
+  }
+};
+
+/** 같은 정류장을 보는 사람이 많아도 10초에 한 번만 묻는다. */
+const answer = (body: LiveBuses | LiveTrains) =>
+  Response.json(body, { headers: { "Cache-Control": "public, max-age=5, s-maxage=10" } });
+
+const SEOUL = "http://ws.bus.go.kr/api/rest";
+const GYEONGGI = "https://apis.data.go.kr/6410000";
+const NATIONWIDE = "https://apis.data.go.kr/1613000";
+const INCHEON = "23";
+const SUBWAY = "http://swopenapi.seoul.go.kr/api/subway";
+
+type Region = "S" | "G" | "I";
+type Row = Record<string, string | number | null | undefined>;
+
+/** 이보다 멀리 있는 차는 언제 올지 말하기 이르다. */
+const FAR_STOPS = 40;
+
+const busesTo: Record<Region, (route: string, stop: number) => Promise<LiveBuses>> = {
+  async S(busRouteId, stop) {
+    const [arrivals, positions] = await Promise.all([
+      askSeoul("arrive/getArrInfoByRouteAll", { busRouteId }),
+      askSeoul("buspos/getBusPosByRtid", { busRouteId })
+    ]);
+    const here = arrivals.find(({ staOrd }) => Number(staOrd) === stop);
+    const seconds = new Map(here && [1, 2].map((n) => [here[`vehId${n}`], Number(here[`traTime${n}`]) - ageOf(here.mkTm)]));
+    const buses = positions
+      .filter(({ sectOrd, isrunyn }) => isrunyn !== "0" && isComing(Number(sectOrd), stop))
+      .map(({ vehId, sectOrd, gpsX, gpsY, islastyn }) => ({
+        id: String(vehId),
+        seconds: seconds.get(vehId) ?? null,
+        order: Number(sectOrd),
+        lat: Number(gpsY),
+        lon: Number(gpsX),
+        isLast: islastyn === "1"
+      }));
+    return { buses, isOver: here?.arrmsg1 === "운행종료" };
+  },
+
+  /** 어느 차가 몇 정류장 전에 있는지만 알려 준다. */
+  async G(routeId, stop) {
+    const stationId = await stationIdOf(`G${routeId}`, stop, async () =>
+      (await askGyeonggi("busrouteservice/v2/getBusRouteStationListv2", { routeId }, "busRouteStationList")).map(
+        ({ stationSeq, stationId }) => [Number(stationSeq), String(stationId)]
+      )
+    );
+    const [here] = await askGyeonggi(
+      "busarrivalservice/v2/getBusArrivalItemv2",
+      { routeId, stationId, staOrder: String(stop) },
+      "busArrivalItem"
+    );
+    const buses = [1, 2]
+      .filter((n) => here?.[`vehId${n}`])
+      .map((n) => ({
+        id: String(here[`vehId${n}`]),
+        seconds: Number(here[`predictTimeSec${n}`]) || Number(here[`predictTime${n}`]) * 60,
+        order: stop - Number(here[`locationNo${n}`]),
+        isLast: false
+      }));
+    return { buses, isOver: here?.flag === "STOP" };
+  },
+
+  /** 도착 시각에는 차량 번호가 없어서, 몇 정류장 전인지가 가장 비슷한 차에 붙인다. */
+  async I(routeId, stop) {
+    const nodeId = await stationIdOf(`I${routeId}`, stop, async () =>
+      (await askIncheon("BusRouteInfoInqireService/getRouteAcctoThrghSttnList", { routeId })).map(
+        ({ nodeord, nodeid }) => [Number(nodeord), String(nodeid)]
+      )
+    );
+    const [arrivals, positions] = await Promise.all([
+      askIncheon("ArvlInfoInqireService/getSttnAcctoSpcifyRouteBusArvlPrearngeInfoList", { routeId, nodeId }),
+      askIncheon("BusLcInfoInqireService/getRouteAcctoBusLcList", { routeId })
+    ]);
+    const buses = positions
+      .filter(({ nodeord }) => isComing(Number(nodeord), stop))
+      .map(({ vehicleno, nodeord, gpslati, gpslong }) => ({
+        id: String(vehicleno),
+        seconds: null as number | null,
+        order: Number(nodeord),
+        lat: Number(gpslati),
+        lon: Number(gpslong),
+        isLast: false
+      }));
+    for (const { arrtime, arrprevstationcnt } of arrivals) {
+      const order = stop - Number(arrprevstationcnt);
+      const gap = (bus: LiveBus) => Math.abs(bus.order - order);
+      const [bus] = buses.filter(({ seconds }) => seconds === null).sort((a, b) => gap(a) - gap(b));
+      if (bus && gap(bus) <= 1) bus.seconds = Number(arrtime);
+    }
+    return { buses };
+  }
+};
+
+const isComing = (order: number, stop: number) => order < stop && order >= stop - FAR_STOPS;
+
+/** subwayId로 적힌 노선 */
+const SUBWAY_LINES: Record<string, string> = {
+  1001: "1호선",
+  1002: "2호선",
+  1003: "3호선",
+  1004: "4호선",
+  1005: "5호선",
+  1006: "6호선",
+  1007: "7호선",
+  1008: "8호선",
+  1009: "9호선",
+  1032: "GTX-A",
+  1063: "경의중앙선",
+  1065: "공항철도",
+  1067: "경춘선",
+  1075: "수인분당선",
+  1077: "신분당선",
+  1081: "경강선",
+  1092: "우이신설선",
+  1093: "서해선"
+};
+
+async function trainsTo(station: string): Promise<LiveTrain[]> {
+  const key = process.env.SEOUL_SUBWAY_KEY ?? "";
+  const { errorMessage, realtimeArrivalList } = await ask(
+    `${SUBWAY}/${key}/json/realtimeStationArrival/0/40/${encodeURIComponent(station)}`
+  );
+  // INFO-200은 오는 열차가 없다는 뜻이다.
+  if (errorMessage && !["INFO-000", "INFO-200"].includes(errorMessage.code)) throw new Upstream(errorMessage.code);
+  return listOf(realtimeArrivalList).map((train) => {
+    const [, towards = ""] = /- (.+?)방면/.exec(String(train.trainLineNm)) ?? [];
+    return {
+      id: String(train.btrainNo),
+      seconds: secondsOf(train),
+      isLast: train.lstcarAt === "1",
+      line: SUBWAY_LINES[String(train.subwayId)] ?? "",
+      at: String(train.arvlMsg3),
+      towards,
+      terminal: String(train.bstatnNm),
+      isExpress: train.btrainSttus !== "일반"
+    };
+  });
+}
+
+/** 멀리 있는 열차는 barvlDt가 0으로 오고 몇 역 전인지만 적혀 있다. */
+function secondsOf({ barvlDt, arvlCd, recptnDt }: Row): number | null {
+  const seconds = Number(barvlDt);
+  const isHere = arvlCd === "0" || arvlCd === "1";
+  return seconds > 0 || isHere ? Math.max(seconds - ageOf(recptnDt), 0) : null;
+}
+
+/** 한국 시각으로 적힌 "2026-12-29 04:14:48.0"에서 지금까지 흐른 시간(초) */
+function ageOf(writtenAt: Row[string]): number {
+  const at = Date.parse(`${String(writtenAt).slice(0, 19).replace(" ", "T")}+09:00`);
+  return Number.isNaN(at) ? 0 : Math.max(Math.round((Date.now() - at) / 1000), 0);
+}
+
+/** 노선마다 순번별 정류장 번호. 바뀌는 일이 드물어 서버가 떠 있는 동안 다시 묻지 않는다. */
+const stationIds = new Map<string, Promise<Map<number, string>>>();
+
+async function stationIdOf(route: string, stop: number, load: () => Promise<[number, string][]>): Promise<string> {
+  let ids = stationIds.get(route);
+  if (!ids) {
+    ids = load().then((entries) => new Map(entries));
+    stationIds.set(route, ids);
+    ids.catch(() => stationIds.delete(route));
+  }
+  const id = (await ids).get(stop);
+  if (!id) throw new Upstream("노선에 없는 순번");
+  return id;
+}
+
+/** 공공데이터 쪽에서 생긴 문제 */
+class Upstream extends Error {}
+
+async function askSeoul(path: string, params: Record<string, string>): Promise<Row[]> {
+  const { msgHeader, msgBody } = await ask(`${SEOUL}/${path}`, { ...params, resultType: "json" });
+  // 4는 결과가 없다는 뜻이다.
+  if (!["0", "4"].includes(msgHeader.headerCd)) throw new Upstream(`서울 ${msgHeader.headerCd}`);
+  return listOf(msgBody?.itemList);
+}
+
+async function askGyeonggi(path: string, params: Record<string, string>, list: string): Promise<Row[]> {
+  const { msgHeader, msgBody } = (await ask(`${GYEONGGI}/${path}`, { ...params, format: "json" })).response;
+  if (![0, 4].includes(Number(msgHeader.resultCode))) throw new Upstream(`경기 ${msgHeader.resultCode}`);
+  return listOf(msgBody?.[list]);
+}
+
+async function askIncheon(path: string, params: Record<string, string>): Promise<Row[]> {
+  const query = { ...params, cityCode: INCHEON, numOfRows: "400", _type: "json" };
+  const { header, body } = (await ask(`${NATIONWIDE}/${path}`, query)).response;
+  if (header.resultCode !== "00") throw new Upstream(`인천 ${header.resultCode}`);
+  return listOf(body?.items?.item);
+}
+
+/** params가 있으면 공공데이터포털 인증키를 붙인다. */
+async function ask(url: string, params?: Record<string, string>): Promise<any> {
+  // 포털은 같은 키를 두 가지로 적어 준다. 어느 쪽을 넣었어도 되게 푼다.
+  const serviceKey = decodeURIComponent(process.env.DATA_GO_KR_KEY ?? "");
+  const query = params ? `?${new URLSearchParams({ ...params, serviceKey })}` : "";
+  const response = await fetch(url + query, { signal: AbortSignal.timeout(7000) });
+  if (!response.ok) throw new Upstream(`HTTP ${response.status}`);
+  return response.json();
+}
+
+/** 하나뿐이면 배열이 아니라 그대로, 없으면 빈 글자로 온다. */
+const listOf = (rows: Row | Row[] | "" | null | undefined): Row[] => (Array.isArray(rows) ? rows : rows ? [rows] : []);

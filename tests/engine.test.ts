@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { curfewsAt, findCurfews, NEVER, type Curfews } from "../src/engine/curfew.ts";
-import { findRoute, toJourney, type Ride } from "../src/engine/journey.ts";
+import { findRoute, retime, toJourney, type Journey, type Ride } from "../src/engine/journey.ts";
 import { latestByBruteForce } from "./exhaustive.ts";
 import { createRandom, createRandomNetwork, randomPoint } from "./randomNetwork.ts";
 
@@ -49,19 +49,48 @@ describe("아무렇게나 만든 노선망 300개에서", () => {
       const home = randomPoint(random);
       const place = randomPoint(random);
       const route = findRoute(network, place, home, 22 * 3600);
-      if (!route) continue;
-      const journey = toJourney(network, route);
-      let clock = journey.leave;
-      for (const leg of journey.legs) {
-        if (leg.mode === "walk") {
-          clock += leg.seconds;
-          continue;
-        }
-        expect(leg.depart, `씨앗 ${seed}`).toBeGreaterThanOrEqual(clock);
-        expect(leg.arrive).toBeGreaterThanOrEqual(leg.depart + ((leg as Ride).wait ?? 0));
-        clock = leg.arrive;
-      }
-      expect(clock).toBe(journey.arrive);
+      if (route) expectInOrder(toJourney(network, route), `씨앗 ${seed}`);
     }
   });
+
+  it("첫 차가 실제로 오는 시각을 알면 내린 뒤를 다시 찾는다", () => {
+    let found = 0;
+    let missed = 0;
+    for (const seed of seeds) {
+      const random = createRandom(seed);
+      const network = createRandomNetwork(random, [8, 14]);
+      const home = randomPoint(random);
+      const route = findRoute(network, randomPoint(random), home, 22 * 3600);
+      const journey = route && toJourney(network, route);
+      const first = journey?.legs.find((leg) => leg.mode === "ride");
+      if (!first) continue;
+      const scheduled = first.depart + (first.wait ?? 0);
+      const [onTime, ...late] = [0, 10, 40, 90].map((minutes) => retime(network, journey!, home, scheduled + minutes * 60));
+      expect(onTime!.arrive, `씨앗 ${seed}`).toBeLessThanOrEqual(journey!.arrive);
+      // 한 번 갈아탈 차를 놓칠 만큼 늦었으면 더 늦어도 못 간다.
+      const firstMiss = late.indexOf(null);
+      if (firstMiss >= 0) expect(late.slice(firstMiss).every((each) => each === null), `씨앗 ${seed}`).toBe(true);
+      for (const each of [onTime, ...late]) {
+        if (each) expectInOrder(each, `씨앗 ${seed}`);
+        each ? found++ : missed++;
+      }
+    }
+    expect(found).toBeGreaterThan(200);
+    expect(missed).toBeGreaterThan(30);
+  });
 });
+
+/** 앞 구간이 끝나기 전에 다음 구간이 시작되지 않는다. */
+function expectInOrder({ leave, arrive, legs }: Journey, label: string) {
+  let clock = leave;
+  for (const leg of legs) {
+    if (leg.mode === "walk") {
+      clock += leg.seconds;
+      continue;
+    }
+    expect(leg.depart, label).toBeGreaterThanOrEqual(clock);
+    expect(leg.arrive, label).toBeGreaterThanOrEqual(leg.depart + ((leg as Ride).wait ?? 0));
+    clock = leg.arrive;
+  }
+  expect(clock, label).toBe(arrive);
+}

@@ -39,6 +39,10 @@ export function nextTrip(patterns: Patterns, pattern: number, position: number, 
   return ready + every[pattern] >= last[pattern] + lag[pattern] ? last[pattern] : ready;
 }
 
+export function firstTrip(patterns: Patterns, pattern: number): number {
+  return hasTimetable(patterns, pattern) ? 0 : patterns.first[pattern];
+}
+
 export function lastTrip(patterns: Patterns, pattern: number): number {
   return hasTimetable(patterns, pattern) ? patterns.trips[pattern] - 1 : patterns.last[pattern];
 }

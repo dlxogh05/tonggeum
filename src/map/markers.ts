@@ -15,8 +15,24 @@ export interface RouteLeg {
   path: Point[];
 }
 
-/** 집 모양 그림. 24×24 칸에 맞춰 그렸다. */
+/** 타는 곳으로 다가오는 차들 */
+export interface Fleet {
+  /** 노선 이름과 색 */
+  label: string;
+  background: string;
+  color: string;
+  /** 앞세운 차가 앞으로 지나올 정류장. 맨 뒤가 타는 곳이다. */
+  path: Point[];
+  /** 맨 앞이 앞세운 차다. */
+  vehicles: { id: string; place: Point }[];
+}
+
+/** 집과 차 모양 그림. 24×24 칸에 맞춰 그렸다. */
 const HOUSE = new Path2D("M12 4.2 4.4 10.6V20h5.2v-5.4h4.8V20h5.2v-9.4z");
+const VEHICLE = new Path2D(
+  "M7 3h10a3 3 0 0 1 3 3v11.5a1.5 1.5 0 0 1-1.5 1.5V21h-3v-2h-7v2h-3v-2A1.5 1.5 0 0 1 4 17.5V6a3 3 0 0 1 3-3Z" +
+    "M6.5 6.5V12h11V6.5ZM8 14.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6Zm8 0a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6Z"
+);
 const HOME_RADIUS = 13;
 
 export function drawRoute(
@@ -97,6 +113,57 @@ export function drawPlace(context: CanvasRenderingContext2D, { x, y }: Point, pa
   context.arc(x, y, 4, 0, Math.PI * 2);
   context.fillStyle = palette.ink;
   context.fill();
+  context.restore();
+}
+
+/** 맨 앞의 차는 노선 이름을 달고 타는 곳까지 선을 긋는다. 나머지는 점으로 그린다. */
+export function drawFleet(
+  context: CanvasRenderingContext2D,
+  camera: Camera,
+  viewport: Viewport,
+  palette: Palette,
+  { label, background, color, path, vehicles }: Fleet
+): void {
+  context.save();
+  context.lineCap = context.lineJoin = "round";
+  context.beginPath();
+  for (const place of [vehicles[0].place, ...path]) {
+    const { x, y } = toScreen(camera, viewport, place);
+    context.lineTo(x, y);
+  }
+  context.strokeStyle = palette.land;
+  context.lineWidth = 6;
+  context.stroke();
+  context.strokeStyle = background;
+  context.lineWidth = 2.5;
+  context.stroke();
+
+  context.font = `600 12px ${palette.font}`;
+  context.textBaseline = "middle";
+  const badge = { width: context.measureText(label).width + 32, height: 24 };
+  const dot = { width: 12, height: 12 };
+  context.lineWidth = 5;
+  for (const { place } of vehicles.toReversed()) {
+    const isFirst = place === vehicles[0].place;
+    const { width, height } = isFirst ? badge : dot;
+    const { x, y } = toScreen(camera, viewport, place);
+    context.save();
+    context.translate(x - width / 2, y - height / 2);
+    context.beginPath();
+    context.roundRect(0, 0, width, height, height / 2);
+    context.strokeStyle = palette.land;
+    context.stroke();
+    context.fillStyle = background;
+    context.fill();
+    if (isFirst) {
+      context.fillStyle = color;
+      context.fillText(label, 23, height / 2 + 0.5);
+      context.translate(6, 5);
+      context.scale(0.58, 0.58);
+      context.fill(VEHICLE, "evenodd");
+    }
+    context.restore();
+  }
   context.restore();
 }
 

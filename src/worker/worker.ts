@@ -1,7 +1,7 @@
 import { loadData } from "../data/index.ts";
 import { findCurfews, mergeCurfews, NEVER, type Curfews } from "../engine/curfew.ts";
 import { findEasyRoute } from "../engine/easy.ts";
-import { delay, findLastRoutes, findRoute, toJourney, type Journey, type Route } from "../engine/journey.ts";
+import { delay, findLastRoutes, findRoute, retime, toJourney, type Journey, type Route } from "../engine/journey.ts";
 import { rankMeetings } from "../engine/meeting.ts";
 import { findDash, findFirstRoute, findShortcut } from "../engine/rescue.ts";
 import type { DayType } from "../network/format.ts";
@@ -41,6 +41,10 @@ const tasks: { [T in TaskName]: (input: Input<T>) => Promise<Output<T>> } = {
   async findDeparture({ trip: { day, place, home }, leave }) {
     const network = await openNetwork(day);
     return show(network, findRoute(network, place, home, leave));
+  },
+  async findSighted({ trip: { day, home }, sightings }) {
+    const network = await openNetwork(day);
+    return new Map([...sightings].map(([i, { journey, comesAt }]) => [i, retime(network, journey, home, comesAt)]));
   },
   async findFallback({ trip: { day, place, home }, tomorrow, missedAt }) {
     const [tonight, nextDay] = await Promise.all([openNetwork(day), openNetwork(tomorrow)]);

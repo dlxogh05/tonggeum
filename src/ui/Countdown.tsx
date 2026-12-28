@@ -5,7 +5,8 @@ import { useTonight } from "./useTonight.ts";
 export function Countdown({ until }: { until: number }) {
   const { time } = useTonight(1000);
   const left = until - time;
-  if (left < 0) return <span>{formatDuration(-left)} 전에 끊겼어요</span>;
+  if (left <= -60) return <span>{formatDuration(-left)} 전에 끊겼어요</span>;
+  if (left <= 0) return <span>지금 나서야 해요</span>;
   return (
     <span>
       <span role="timer">{left < hours(1) ? formatSeconds(left) : formatDuration(left)}</span> 남았어요
