@@ -21,6 +21,8 @@
   grid-area: side;
   z-index: 1;
   display: grid;
+  /* 집이 많으면 칸이 늘어나는 대신 집 목록이 옆으로 밀리게 한다. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   padding: max(0.5rem, env(safe-area-inset-top)) 1rem 1.5rem;
   background: linear-gradient(var(--land) calc(100% - 1.5rem), transparent);
