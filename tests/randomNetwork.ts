@@ -21,7 +21,7 @@ type Random = ReturnType<typeof createRandom>;
 export function createRandomNetwork(random: Random): Network {
   const count = random.integer(12, 26);
   const stops: StopsFile = {
-    collectedOn: "2026-12-28",
+    collectedOn: {},
     stationLines: Array.from({ length: random.integer(0, 6) }, () => "1호선"),
     district: [],
     districts: [],

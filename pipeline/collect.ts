@@ -1,8 +1,9 @@
 /**
  * 원본 데이터를 data/raw에 받는다.
  *   npm run collect              전부
- *   npm run collect seoulBus     하나만
+ *   npm run collect gyeonggiBus  하나만
  *
+ * 경기 버스와 OpenStreetMap은 그냥 받을 수 있고, 나머지는 .env.local에 인증키가 있어야 한다.
  * 도시철도 운행정보는 내려받기 주소가 고정돼 있지 않아 손으로 넣는다(docs/data.md).
  */
 import { existsSync } from "node:fs";

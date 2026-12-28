@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import type { StopsFile } from "../network/format.ts";
 import { Icon } from "./Icon.tsx";
 import "./Sources.css";
 
@@ -11,10 +12,9 @@ const SOURCES = [
   { what: "지도", who: "© OpenStreetMap 기여자", url: "https://www.openstreetmap.org/copyright" }
 ];
 
-/** 어디서 가져온 자료인지. collectedOn은 버스 시각을 받은 날 "2026-12-28" */
-export function Sources({ collectedOn }: { collectedOn: string | null }) {
+/** 어디서 언제 가져온 자료인지 */
+export function Sources({ collectedOn }: { collectedOn: StopsFile["collectedOn"] | null }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [year, month] = collectedOn?.split("-").map(Number) ?? [];
   return (
     <>
       <button type="button" className="text-button sources-button" onClick={() => dialog.current!.showModal()}>
@@ -46,10 +46,23 @@ export function Sources({ collectedOn }: { collectedOn: string | null }) {
         </dl>
         {collectedOn && (
           <p>
-            버스는 {year}년 {month}월에 받았고, 지하철은 운영사마다 가장 최근에 공개한 시각표예요.
+            {describeMonths(collectedOn)}에 받았고, 지하철은 운영사마다 가장 최근에 공개한 시각표예요.
           </p>
         )}
       </dialog>
     </>
   );
+}
+
+/** "서울·인천 버스는 2026년 12월, 경기 버스는 2027년 1월" */
+function describeMonths(collectedOn: StopsFile["collectedOn"]): string {
+  const regions = Object.keys(collectedOn);
+  const months = [...new Set(regions.map((region) => collectedOn[region].slice(0, 7)))];
+  return months
+    .map((yearMonth) => {
+      const [year, month] = yearMonth.split("-").map(Number);
+      const collected = regions.filter((region) => collectedOn[region].startsWith(yearMonth));
+      return `${collected.join("·")} 버스는 ${year}년 ${month}월`;
+    })
+    .join(", ");
 }

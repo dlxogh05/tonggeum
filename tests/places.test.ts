@@ -21,7 +21,7 @@ const BUS_STOPS = [
 const all = [...STATIONS, ...BUS_STOPS];
 const scaled = (degrees: number[]) => toDeltas(degrees.map((value) => Math.round(value * COORDINATE_SCALE)));
 const stops = readStops({
-  collectedOn: "2026-12-28",
+  collectedOn: {},
   stationLines: STATIONS.map(({ line }) => line),
   names: all.map(({ name }) => name),
   district: all.map(() => -1),

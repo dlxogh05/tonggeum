@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { loadData } from "../data/index.ts";
-import type { BasemapFile, PlacesFile } from "../network/format.ts";
+import type { BasemapFile, PlacesFile, StopsFile } from "../network/format.ts";
 import { readStops, type Stops } from "../network/network.ts";
 import { Gazetteer } from "../places/gazetteer.ts";
 
@@ -9,8 +9,7 @@ export interface CityData {
   stops: Stops | null;
   places: PlacesFile | null;
   gazetteer: Gazetteer | null;
-  /** 버스 시각을 받은 날 "2026-12-28" */
-  collectedOn: string | null;
+  collectedOn: StopsFile["collectedOn"] | null;
 }
 
 const EMPTY: CityData = { basemap: null, stops: null, places: null, gazetteer: null, collectedOn: null };

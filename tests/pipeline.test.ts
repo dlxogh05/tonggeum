@@ -1,7 +1,12 @@
+import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { traceRun } from "../pipeline/build/busRun.ts";
 import { parseClock, parseFirst, parseLast } from "../pipeline/build/clock.ts";
 import { assertNotShrunk } from "../pipeline/build/guard.ts";
+import { refreshBus } from "../pipeline/build/regionalBus.ts";
+import type { Schedule } from "../pipeline/build/schedule.ts";
 import type { LineKind, TimetableFile } from "../src/network/format.ts";
 
 describe("원본의 시각 읽기", () => {
@@ -51,5 +56,29 @@ describe("새 자료로 바꾸기 전에", () => {
     const before = withLines({ 간선: 100, 마을: 50 });
     expect(() => assertNotShrunk(before, withLines({ 간선: 100, 마을: 40 }))).toThrow("마을 노선이 50개에서 40개로");
     expect(() => assertNotShrunk(before, withLines({ 간선: 100 }))).toThrow("마을");
+  });
+});
+
+describe("지역마다 따로 새로 고치기", () => {
+  it("원본을 받지 못한 지역은 지난번 시각표와 그때 날짜를 그대로 쓴다", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "tonggeum-"));
+    const rawFile = join(dir, "routes.json");
+    const scheduleFile = join(dir, "schedules", "bus.json");
+    const schedule: Schedule = {
+      stops: [{ id: "1", name: "집앞", lat: 37.5, lon: 127 }],
+      frequencies: [],
+      trains: []
+    };
+    const collectedAt = new Date("2026-12-28T22:00:00+09:00");
+    await writeFile(rawFile, "");
+    await utimes(rawFile, collectedAt, collectedAt);
+
+    const built = await refreshBus(rawFile, scheduleFile, async () => schedule);
+    expect(built).toEqual({ collectedOn: "2026-12-28", ...schedule });
+
+    await rm(rawFile);
+    const kept = await refreshBus(rawFile, scheduleFile, () => Promise.reject(new Error("없는 원본을 읽었다")));
+    expect(kept).toEqual(built);
+    await rm(dir, { recursive: true });
   });
 });

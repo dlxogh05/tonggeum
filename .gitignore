@@ -3,9 +3,9 @@ dist/
 .env.local
 *.log
 
-# 버스와 승차 인원은 npm run collect로 새로 받는다.
-# 지하철 시각표와 OpenStreetMap은 저장소에 함께 둔다.
+# 버스 원본은 npm run collect로 새로 받는다. 나머지 원본은 저장소에 함께 둔다.
 data/raw/seoulBus/
 data/raw/gyeonggiBus/
 data/raw/incheonBus/
-data/raw/subwayRiders/
+# 경기 버스는 인증키 없이 언제든 받을 수 있어서 만든 시각표도 남기지 않는다.
+data/schedules/gyeonggiBus.json
