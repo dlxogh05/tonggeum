@@ -1,0 +1,55 @@
+import type { DayType } from "../network/format.ts";
+import { isHoliday } from "./holidays.ts";
+
+/** 시각은 그날 0시부터 센 초다. 새벽 1시는 25시로 이어서 센다. */
+export const hours = (count: number) => count * 3600;
+
+/** 시간 막대의 두 끝 */
+export const EVENING = hours(21);
+export const DAWN = hours(28);
+/** 첫차가 다니기 시작하면 새 하루로 친다. 막차 시각표도 이때 바뀐다. */
+const FIRST_TRAIN = hours(5);
+
+const SEOUL_OFFSET_MS = hours(9) * 1000;
+const DAY_MS = hours(24) * 1000;
+
+/** 지금이 어느 날의 밤인지. 새벽 1시면 아직 어제의 밤이다. */
+export interface Tonight {
+  day: DayType;
+  time: number;
+  /** 그 밤이 시작된 날의 0시(한국 시각) */
+  midnight: Date;
+}
+
+export function tonightAt(now: Date): Tonight {
+  const sinceEpoch = now.getTime() + SEOUL_OFFSET_MS - FIRST_TRAIN * 1000;
+  const dayStart = Math.floor(sinceEpoch / DAY_MS) * DAY_MS;
+  const midnight = new Date(dayStart - SEOUL_OFFSET_MS);
+  return {
+    day: dayTypeOf(new Date(dayStart)),
+    time: Math.floor((now.getTime() - midnight.getTime()) / 1000),
+    midnight
+  };
+}
+
+/** date의 UTC 날짜를 한국 날짜로 읽는다. */
+function dayTypeOf(date: Date): DayType {
+  const weekday = date.getUTCDay();
+  if (weekday === 0 || isHoliday(date.toISOString().slice(0, 10))) return "holiday";
+  return weekday === 6 ? "saturday" : "weekday";
+}
+
+/** 86,460초를 "00:01"로 적는다. 초는 버려서 실제보다 늦은 시각이 나오지 않게 한다. */
+export function formatTime(time: number): string {
+  const minutes = Math.floor(time / 60);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${pad(Math.floor(minutes / 60) % 24)}:${pad(minutes % 60)}`;
+}
+
+/** "1시간 5분", "12분" */
+export function formatDuration(seconds: number): string {
+  const minutes = Math.max(Math.floor(seconds / 60), 0);
+  const hour = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return [hour > 0 && `${hour}시간`, (rest > 0 || hour === 0) && `${rest}분`].filter(Boolean).join(" ");
+}
