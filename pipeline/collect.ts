@@ -1,0 +1,34 @@
+/**
+ * 원본 데이터를 data/raw에 받는다.
+ *   npm run collect              전부
+ *   npm run collect seoulBus     하나만
+ *
+ * 도시철도 운행정보는 내려받기 주소가 고정돼 있지 않아 손으로 넣는다(docs/data.md).
+ */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { collectGyeonggiBus } from "./collect/gyeonggiBus.ts";
+import { collectIncheonBus } from "./collect/incheonBus.ts";
+import { collectOpenStreetMap } from "./collect/openStreetMap.ts";
+import { collectSeoulBus } from "./collect/seoulBus.ts";
+import { collectSubwayRiders } from "./collect/subwayRiders.ts";
+import { rawDir } from "./paths.ts";
+
+const collectors = {
+  seoulBus: collectSeoulBus,
+  gyeonggiBus: collectGyeonggiBus,
+  incheonBus: collectIncheonBus,
+  subwayRiders: collectSubwayRiders,
+  openStreetMap: collectOpenStreetMap
+};
+
+if (existsSync(".env.local")) process.loadEnvFile(".env.local");
+
+const asked = process.argv.slice(2);
+const names = Object.keys(collectors) as (keyof typeof collectors)[];
+const unknown = asked.filter((name) => !names.includes(name as keyof typeof collectors));
+if (unknown.length > 0) throw new Error(`모르는 이름: ${unknown.join(", ")} (가능: ${names.join(", ")})`);
+
+for (const name of names) {
+  if (asked.length === 0 || asked.includes(name)) await collectors[name](join(rawDir, name));
+}

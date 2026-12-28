@@ -1,0 +1,66 @@
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+
+const RETRIES = 5;
+
+interface FetchOptions extends RequestInit {
+  /** 응답은 200인데 본문에 오류가 적혀 오는 API가 많다. 본문이 잘못됐으면 던진다. */
+  verify?: (text: string) => void;
+}
+
+/** 공공 API는 바쁠 때 5xx나 "세션이 없다"는 응답을 준다. 잠깐 쉬었다가 다시 부른다. */
+export async function fetchText(url: string | URL, { verify, ...init }: FetchOptions = {}): Promise<string> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= RETRIES; attempt++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(60_000), ...init });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const text = await response.text();
+      verify?.(text);
+      return text;
+    } catch (error) {
+      lastError = error;
+      await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
+    }
+  }
+  // 주소에는 인증키가 들어 있으므로 호스트만 남긴다.
+  throw new Error(`${new URL(url).host}: ${lastError instanceof Error ? lastError.message : lastError}`);
+}
+
+export async function save(path: string, content: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, content);
+}
+
+export async function readJson<T>(path: string): Promise<T> {
+  return JSON.parse(await readFile(path, "utf8")) as T;
+}
+
+/** 이미 받아 둔 파일은 건너뛴다. 중간에 끊겨도 같은 명령을 다시 돌리면 이어서 받는다. */
+export async function saveOnce(path: string, load: () => Promise<string>): Promise<"saved" | "cached"> {
+  if (existsSync(path)) return "cached";
+  await save(path, await load());
+  return "saved";
+}
+
+/** items를 동시에 limit개씩 처리한다. 하나가 실패해도 나머지는 끝까지 돈다. */
+export async function eachLimit<T>(
+  items: readonly T[],
+  limit: number,
+  work: (item: T) => Promise<void>
+): Promise<{ item: T; error: Error }[]> {
+  const failures: { item: T; error: Error }[] = [];
+  const queue = items.values();
+  const lane = async () => {
+    for (const item of queue) {
+      try {
+        await work(item);
+      } catch (error) {
+        failures.push({ item, error: error as Error });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: limit }, lane));
+  return failures;
+}

@@ -1,0 +1,95 @@
+/**
+ * src/data에 놓이는 파일의 형식. pipeline이 쓰고 브라우저가 읽는다.
+ * 이어지는 수는 앞 값과의 차이로 적는다. 같은 숫자가 반복돼서 gzip을 거치면 훨씬 작아진다.
+ */
+
+export const dayTypes = ["weekday", "saturday", "holiday"] as const;
+export type DayType = (typeof dayTypes)[number];
+
+export type LineKind = "지하철" | "간선" | "지선" | "순환" | "광역" | "일반" | "마을" | "심야";
+
+export interface Line {
+  name: string;
+  kind: LineKind;
+}
+
+/** 시각은 모두 분. 자정을 넘기면 24:10 = 1450처럼 이어서 센다. */
+export interface FrequencyPattern {
+  line: number;
+  stops: number[];
+  /** 정류장 사이 소요시간 */
+  minutes: number[];
+  /** 첫 정류장을 떠나는 첫차와 막차 */
+  first: number;
+  last: number;
+  /** 배차간격. 0이면 막차 한 번만 다닌다. */
+  every: number;
+  /** 회차 정류장의 순번. 없으면 끝까지 한 방향이다. */
+  turn?: number;
+  /** 정류장별 시각이 공개되지 않아 거리로 추정한 노선 */
+  estimated?: true;
+}
+
+export interface TimetablePattern {
+  line: number;
+  stops: number[];
+  /** 열차마다 [첫 역 시각, 다음 역까지 분, 그다음 역까지 분, …] */
+  trips: number[][];
+}
+
+export interface TimetableFile {
+  lines: Line[];
+  frequencies: FrequencyPattern[];
+  timetables: TimetablePattern[];
+}
+
+export interface StopsFile {
+  /** 버스 시각을 받은 날 "2026-12-28" */
+  collectedOn: string;
+  /** 지하철역마다의 노선. 정류장은 지하철역이 앞에, 버스 정류장이 뒤에 놓인다. */
+  stationLines: string[];
+  names: string[];
+  /** 정류장마다 있는 시·군·구. districts에서의 순번이고, 모르면 -1 */
+  district: number[];
+  districts: string[];
+  /** 위도·경도 × 100,000의 차이 */
+  lat: number[];
+  lon: number[];
+}
+
+export const COORDINATE_SCALE = 100_000;
+
+export interface PlacesFile {
+  /** 밤에 사람이 모이는 동네. 많이 모이는 순서 */
+  areas: PlaceFile[];
+  /** 시·군·구 */
+  districts: PlaceFile[];
+  /** 분당, 판교처럼 여러 동을 묶어 부르는 이름 */
+  suburbs: PlaceFile[];
+  /** 동, 읍·면, 경리단길 같은 거리 */
+  neighborhoods: PlaceFile[];
+}
+
+export interface PlaceFile {
+  name: string;
+  lat: number;
+  lon: number;
+  /** 어느 시·군·구에 있는지. 시·군·구 자신이면 비어 있다. */
+  district: string;
+}
+
+/** 지도 바탕에 긋는 선. 줄마다 [x, y, 다음 점까지의 dx, dy, …]이고 단위는 미터다. */
+export interface BasemapFile {
+  sea: number[][];
+  rivers: number[][];
+  railways: number[][];
+}
+
+export function toDeltas(values: readonly number[]): number[] {
+  return values.map((value, i) => (i === 0 ? value : value - values[i - 1]));
+}
+
+export function fromDeltas(deltas: readonly number[]): number[] {
+  let sum = 0;
+  return deltas.map((delta) => (sum += delta));
+}

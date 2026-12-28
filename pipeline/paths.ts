@@ -1,0 +1,6 @@
+import { join, resolve } from "node:path";
+
+const root = resolve(import.meta.dirname, "..");
+
+export const rawDir = join(root, "data", "raw");
+export const dataDir = join(root, "src", "data");
