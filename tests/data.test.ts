@@ -4,8 +4,8 @@ import { findCurfews } from "../src/engine/curfew.ts";
 import { findLastRoutes } from "../src/engine/journey.ts";
 import { rankMeetings } from "../src/engine/meeting.ts";
 import { dayTypes, type PlacesFile, type StopsFile, type TimetableFile } from "../src/network/format.ts";
-import { toPlane } from "../src/network/geo.ts";
-import { buildNetwork } from "../src/network/network.ts";
+import { distance, toPlane } from "../src/network/geo.ts";
+import { buildNetwork, pointOf } from "../src/network/network.ts";
 import { hours } from "../src/plan/clock.ts";
 
 const read = <T>(name: string) => JSON.parse(readFileSync(`src/data/${name}.json`, "utf8")) as T;
@@ -18,12 +18,34 @@ const HOMES = {
   의정부역: { lat: 37.7386, lon: 127.0459 }
 };
 const DEADLINE = hours(29);
+/** 시속 120km를 초속으로. 이보다 빠른 구간이 있으면 역 순서나 좌표가 틀린 것이다. */
+const FASTEST = 120 / 3.6;
 /** 길까지 찾는 것은 느려서 번화가 열몇 곳에 한 번만 한다. */
 const SAMPLE_EVERY = 12;
 
 /** 새로 받은 시각표가 이상하면 배포하기 전에 여기서 걸린다. */
 describe.each(dayTypes)("배포하는 자료, %s", (day) => {
   const network = buildNetwork(stopsFile, read<TimetableFile>(day));
+
+  it("열차가 낼 수 없는 빠르기로 다음 역에 가거나, 두 역이 한자리에 있지 않다", () => {
+    const { patterns, lines, names } = network;
+    const odd = new Set<string>();
+    for (let p = 0; p < patterns.count; p++) {
+      if (lines[patterns.line[p]].kind !== "지하철") continue;
+      const length = patterns.start[p + 1] - patterns.start[p];
+      for (let i = 1; i < length; i++) {
+        const [from, to] = [i - 1, i].map((position) => patterns.stops[patterns.start[p] + position]);
+        const meters = distance(pointOf(network, from), pointOf(network, to));
+        const leaps = Array.from({ length: patterns.trips[p] }, (_, trip) => {
+          const at = patterns.timesAt[p] + trip * length + i;
+          // 시각은 분까지만 적혀 있다.
+          return meters / (patterns.times[at] - patterns.times[at - 1] + 60) > FASTEST;
+        });
+        if (meters < 250 || leaps.some(Boolean)) odd.add(`${lines[patterns.line[p]].name} ${names[from]}→${names[to]}`);
+      }
+    }
+    expect([...odd]).toEqual([]);
+  });
 
   it.each(Object.entries(HOMES))("%s에 사는 사람이 번화가에서 돌아온다", (_, home) => {
     const curfews = findCurfews(network, toPlane(home), DEADLINE);

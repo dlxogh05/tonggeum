@@ -63,11 +63,26 @@ function readCalls(row: TrainRow): Call[] {
   }
   const arrivals = readPackedTimes(row.정거장도착시각);
   const departures = readPackedTimes(row.정가장출발시각);
-  return stations.map(([, code, station]) => ({
+  const calls = stations.map(([, code, station]) => ({
     station,
     arrival: arrivals.get(code) ?? null,
     departure: departures.get(code) ?? null
   }));
+  return dropPassed(calls, row.운행구간기점명);
+}
+
+/**
+ * 서울교통공사 표는 급행이 서지 않는 역을 도착 시각 없이 맨 앞에 몰아 적고, 그만큼 출발 칸이 밀려 있다.
+ * 기점과 도착 시각이 있는 역만 남기고, 출발 칸은 기점의 것만 쓴다.
+ */
+function dropPassed(calls: Call[], origin: string): Call[] {
+  const firstArrival = calls.findIndex(({ arrival }) => arrival !== null);
+  if (firstArrival < 2) return calls;
+  const start = calls.slice(0, firstArrival).filter(({ station }) => station === origin);
+  return [
+    ...start.map((call) => ({ ...call, departure: calls[0].departure })),
+    ...calls.slice(firstArrival).map((call) => ({ ...call, departure: null }))
+  ];
 }
 
 /** "001-05:30+002-05:33", "001-24:15/002-24:17", "001+06:00+002+06:45" */

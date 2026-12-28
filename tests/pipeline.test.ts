@@ -8,6 +8,7 @@ import { assertNotShrunk } from "../pipeline/build/guard.ts";
 import { buildGyeonggiBus } from "../pipeline/build/gyeonggiBus.ts";
 import { refreshBus } from "../pipeline/build/regionalBus.ts";
 import type { Schedule } from "../pipeline/build/schedule.ts";
+import { readTrains } from "../pipeline/build/trains.ts";
 import type { LineKind, TimetableFile } from "../src/network/format.ts";
 
 describe("원본의 시각 읽기", () => {
@@ -24,6 +25,24 @@ describe("원본의 시각 읽기", () => {
     expect(parseLast("00:30")).toBe(24 * 60 + 30);
     expect(parseLast("23:30")).toBe(23 * 60 + 30);
     expect(parseFirst("04:10")).toBe(250);
+  });
+});
+
+describe("열차 한 대 읽기", () => {
+  const row = { 열차번호: "1002", 노선번호: "S1101", 노선명: "", 운행유형: "일반", 요일구분: "평일" };
+
+  it("맨 앞에 몰아 적힌 통과역은 빼고 기점에서 떠난다", () => {
+    const [train] = readTrains([
+      {
+        ...row,
+        운행구간기점명: "부천",
+        운행구간정거장: "001-소사+002-구일+003-부천+004-역곡+005-개봉+006-구로",
+        정거장도착시각: "001-00:00+002-00:00+003-00:00+004-05:34+005-05:40+006-05:43",
+        정가장출발시각: "001-05:32+002-05:33+003-05:35+004-05:36+005-05:41+006-00:00"
+      }
+    ]);
+    expect(train.stations).toEqual(["부천", "역곡", "개봉", "구로"]);
+    expect(train.times.map((time) => time - 5 * 60)).toEqual([32, 34, 40, 43]);
   });
 });
 

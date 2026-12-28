@@ -87,6 +87,16 @@ const ABBREVIATIONS: Record<string, string> = {
 };
 
 /**
+ * 역사정보 파일에 다른 역의 좌표가 적힌 역. 양원은 경북 봉화의 양원역, 이촌은 신용산역, 마곡은 발산역 자리로 되어 있다.
+ * 국가철도공단이 따로 내는 역 좌표를 옮겨 적었다.
+ */
+const MISPLACED: Record<string, { lat: number; lon: number }> = {
+  "경의중앙선 양원": { lat: 37.6066, lon: 127.1079 },
+  "4호선 이촌": { lat: 37.5223, lon: 126.9747 },
+  "5호선 마곡": { lat: 37.5602, lon: 126.8254 }
+};
+
+/**
  * 운행정보 파일에 시각 대신 "운행시격 3~10분"만 적힌 노선.
  * 운영사 누리집의 첫차·막차와 운행시간을 옮겨 적었다.
  */
@@ -197,13 +207,9 @@ function stationFinder(line: LineSource, rows: Record<string, string>[]) {
   const stations = new Map<string, Stop>();
   const add = (row: Record<string, string>) => {
     const name = plainName(row.역사명);
-    const station = {
-      id: `${line.name} ${name}`,
-      name: `${name}역`,
-      line: line.name,
-      lat: Number(row.역위도),
-      lon: Number(row.역경도)
-    };
+    const id = `${line.name} ${name}`;
+    const spot = MISPLACED[id] ?? { lat: Number(row.역위도), lon: Number(row.역경도) };
+    const station = { id, name: `${name}역`, line: line.name, ...spot };
     stations.set(name, station);
     return station;
   };
