@@ -1,0 +1,122 @@
+.area-list {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0.75rem;
+  min-height: 0;
+
+  & header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+  }
+
+  & h2 {
+    font-size: 1.0625rem;
+    font-weight: 600;
+  }
+
+  & [role="radiogroup"] {
+    display: flex;
+    gap: 0.875rem;
+
+    & label {
+      color: var(--ink-dim);
+      font-size: 0.875rem;
+      cursor: pointer;
+
+      &:has(:checked) {
+        color: var(--ink);
+        text-decoration: underline;
+        text-underline-offset: 0.35em;
+      }
+
+      &:has(:focus-visible) {
+        outline: 2px solid var(--exit);
+        outline-offset: 4px;
+      }
+    }
+
+    & input {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+
+  & ol {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 0 -1rem;
+    padding: 0 0.375rem;
+  }
+
+  & button {
+    display: grid;
+    gap: 0.0625rem;
+    min-width: 4.75rem;
+    padding: 0.375rem 0.625rem;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    text-align: start;
+    white-space: nowrap;
+
+    &:hover {
+      background: var(--surface-raised);
+    }
+
+    & time {
+      font-size: 1.125rem;
+      font-weight: 500;
+      line-height: 1.3;
+    }
+
+    &[data-gone] {
+      color: var(--ink-dim);
+
+      & time {
+        text-decoration: line-through;
+      }
+    }
+  }
+
+  & .first {
+    color: var(--ink-dim);
+    font-size: 0.8125rem;
+  }
+}
+
+@media (min-width: 60rem) {
+  .area-list {
+    & ol {
+      display: block;
+      overflow: hidden auto;
+      scrollbar-width: thin;
+      scrollbar-color: var(--line) transparent;
+      margin: 0 -0.75rem;
+      padding: 0;
+    }
+
+    & button {
+      grid-template-columns: 1fr auto auto;
+      align-items: baseline;
+      gap: 0.75rem;
+      width: 100%;
+      min-height: 2.75rem;
+      padding: 0.5rem 0.75rem;
+    }
+
+    & .first {
+      order: 1;
+    }
+
+    & time {
+      order: 2;
+      min-width: 3.25rem;
+      text-align: end;
+    }
+  }
+}

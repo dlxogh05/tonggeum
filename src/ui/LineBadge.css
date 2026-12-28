@@ -1,0 +1,17 @@
+.line-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.6em;
+  height: 1.6em;
+  padding: 0 0.5em;
+  border-radius: 0.4em;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+
+  &[data-round] {
+    padding: 0;
+    border-radius: 50%;
+  }
+}

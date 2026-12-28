@@ -1,0 +1,67 @@
+/* 지도와 아래 판 사이, 지도가 흐려지는 자리에 놓는다. */
+.sources-button {
+  position: absolute;
+  z-index: 1;
+  right: 0.625rem;
+  bottom: calc(var(--covered-bottom) - 1.5rem);
+  min-height: 1.5rem;
+  padding: 0 0.375rem;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--land) 80%, transparent);
+  color: var(--ink-dim);
+  font-size: 0.75rem;
+  text-decoration: none;
+}
+
+.sources {
+  width: min(24rem, calc(100vw - 2rem));
+  padding: 0.75rem 1.25rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+
+  &::backdrop {
+    background: rgb(0 0 0 / 0.6);
+  }
+
+  & header,
+  & dl div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  & header .icon-button {
+    margin-right: -0.625rem;
+  }
+
+  & h2 {
+    font-size: 1.125rem;
+    font-weight: 600;
+  }
+
+  & dl {
+    margin: 0;
+  }
+
+  & dl div {
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--line);
+  }
+
+  & dt,
+  & p {
+    color: var(--ink-soft);
+  }
+
+  & dd {
+    margin: 0;
+  }
+
+  & p {
+    margin-top: 0.75rem;
+    font-size: 0.875rem;
+  }
+}

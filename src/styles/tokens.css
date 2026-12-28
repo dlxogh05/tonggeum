@@ -1,0 +1,30 @@
+:root {
+  color-scheme: dark;
+
+  /* 밤 */
+  --land: #101113;
+  --water: #07080a;
+  --railway: #26282c;
+  --surface: #17181b;
+  --surface-raised: #212327;
+  --line: #303339;
+
+  /* 글자 */
+  --ink: #ece8df;
+  --ink-soft: #b9b5ab;
+  --ink-dim: #8b8880;
+
+  /* 불빛: 90분 넘게 남음, 한 시간쯤 남음, 곧 끊김 */
+  --lamp: #ffdca6;
+  --amber: #ffa43d;
+  --ember: #f0562a;
+
+  /* 비상구 표지의 초록. 집과 집에 가는 길에만 쓴다. */
+  --exit: #2fd38b;
+  --exit-dim: #1d7a55;
+  --exit-ink: #04150d;
+
+  --font: "Asta Sans Variable", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --radius: 10px;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
