@@ -32,7 +32,7 @@ export function createRandomNetwork(random: Random): Network {
 
   const lineCount = random.integer(3, 9);
   const timetable: TimetableFile = {
-    lines: Array.from({ length: lineCount }, (_, i) => ({ name: `${i}번`, kind: "간선" })),
+    lines: Array.from({ length: lineCount }, (_, i) => ({ name: `${i}번`, kind: random.next() < 0.5 ? "지하철" : "간선" })),
     timetables: [],
     frequencies: []
   };

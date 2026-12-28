@@ -1,5 +1,6 @@
 import {
   COORDINATE_SCALE,
+  packOrder,
   toDeltas,
   type DayType,
   type Line,
@@ -44,11 +45,11 @@ export function numberStops(
 export function encodeDay(schedule: Schedule, day: DayType, indexOf: Map<string, number>): TimetableFile {
   const lines: Line[] = [];
   const lineIndex = new Map<string, number>();
-  const toLine = ({ line, kind }: { line: string; kind: Line["kind"] }) => {
-    const key = `${kind} ${line}`;
+  const toLine = ({ line, kind, route }: { line: string; kind: Line["kind"]; route?: string }) => {
+    const key = `${kind} ${line} ${route}`;
     if (!lineIndex.has(key)) {
       lineIndex.set(key, lines.length);
-      lines.push({ name: line, kind });
+      lines.push({ name: line, kind, route });
     }
     return lineIndex.get(key)!;
   };
@@ -69,6 +70,7 @@ export function encodeDay(schedule: Schedule, day: DayType, indexOf: Map<string,
       last: pattern.last,
       every: pattern.every,
       ...(pattern.turn && { turn: pattern.turn }),
+      ...(pattern.orders && { order: packOrder(pattern.orders) }),
       ...(pattern.estimated && { estimated: pattern.estimated })
     })),
     lines

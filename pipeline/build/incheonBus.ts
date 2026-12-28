@@ -36,6 +36,7 @@ export async function buildIncheonBus(dir: string): Promise<Schedule> {
     const outbound = rows.filter((row) => row.updowncd !== 1).toSorted(byOrder);
     const inbound = rows.filter((row) => row.updowncd === 1).toSorted(byOrder);
     const stops = [...outbound, ...inbound].map(toStop);
+    const orders = [...outbound, ...inbound].map((row) => row.nodeord);
     const pace = TYPICAL_PACE[kind] ?? 1;
     const minutes = estimateMinutes(stops).map((minute) => Math.round(minute * pace));
 
@@ -43,8 +44,10 @@ export async function buildIncheonBus(dir: string): Promise<Schedule> {
       schedule.frequencies.push({
         line: String(info.routeno),
         kind,
+        route: `I${routeid}`,
         days,
         stops: stops.map((stop) => stop.id),
+        orders,
         minutes,
         first,
         last,

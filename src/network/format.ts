@@ -11,6 +11,8 @@ export type LineKind = "지하철" | "간선" | "지선" | "순환" | "광역" |
 export interface Line {
   name: string;
   kind: LineKind;
+  /** 실시간 위치를 물을 때 쓰는 공식 노선 번호. 맨 앞 글자가 지역이다(S 서울 · G 경기 · I 인천). 지하철에는 없다. */
+  route?: string;
 }
 
 /** 시각은 모두 분. 자정을 넘기면 24:10 = 1450처럼 이어서 센다. */
@@ -26,6 +28,8 @@ export interface FrequencyPattern {
   every: number;
   /** 회차 정류장의 순번. 없으면 끝까지 한 방향이다. */
   turn?: number;
+  /** 첫 정류장이 공식 노선에서 몇 번째인지, 그리고 그 뒤로 서지 않고 지나가는 지점은 몇 번째인지 */
+  order?: number[];
   /** 정류장별 시각이 공개되지 않아 거리로 추정한 노선 */
   estimated?: true;
 }
@@ -92,4 +96,18 @@ export function toDeltas(values: readonly number[]): number[] {
 export function fromDeltas(deltas: readonly number[]): number[] {
   let sum = 0;
   return deltas.map((delta) => (sum += delta));
+}
+
+/** 정류장마다의 공식 순번. 거의 하나씩 늘어나므로 처음 것과 건너뛴 것만 적는다. */
+export function packOrder(orders: readonly number[]): number[] {
+  const known = new Set(orders);
+  const skipped = [];
+  for (let order = orders[0]; order < orders.at(-1)!; order++) if (!known.has(order)) skipped.push(order);
+  return [orders[0], ...skipped];
+}
+
+export function unpackOrder([first, ...skipped]: readonly number[], count: number): number[] {
+  const orders: number[] = [];
+  for (let order = first; orders.length < count; order++) if (!skipped.includes(order)) orders.push(order);
+  return orders;
 }

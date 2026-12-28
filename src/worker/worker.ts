@@ -1,6 +1,6 @@
 import { loadData } from "../data/index.ts";
 import { findCurfews, mergeCurfews, NEVER, type Curfews } from "../engine/curfew.ts";
-import { findLastJourneys } from "../engine/journey.ts";
+import { findLastRoutes, toJourney } from "../engine/journey.ts";
 import { rankMeetings } from "../engine/meeting.ts";
 import type { DayType } from "../network/format.ts";
 import { toPlane } from "../network/geo.ts";
@@ -26,7 +26,9 @@ const tasks: { [T in TaskName]: (input: Input<T>) => Promise<Output<T>> } = {
   },
   async findJourneys({ place, ...question }) {
     const network = await openNetwork(question.day);
-    return curfewsOf(network, question).map((curfews) => findLastJourneys(network, curfews, place));
+    return curfewsOf(network, question).map((curfews) =>
+      findLastRoutes(network, curfews, place).map((route) => toJourney(network, route))
+    );
   }
 };
 

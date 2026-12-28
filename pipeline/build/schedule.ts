@@ -11,6 +11,8 @@ export interface Stop extends LatLon {
 interface Pattern {
   line: string;
   kind: LineKind;
+  /** 지역 글자를 붙인 공식 노선 번호. 형식은 src/network/format.ts의 Line에 있다. */
+  route?: string;
   days: readonly DayType[];
   stops: string[];
 }
@@ -23,6 +25,8 @@ export interface FrequencySchedule extends Pattern {
   last: number;
   every: number;
   turn?: number;
+  /** 정류장마다 공식 노선에서 몇 번째인지 */
+  orders?: number[];
   estimated?: true;
 }
 

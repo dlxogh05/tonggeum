@@ -1,4 +1,11 @@
-import { COORDINATE_SCALE, fromDeltas, type Line, type StopsFile, type TimetableFile } from "./format.ts";
+import {
+  COORDINATE_SCALE,
+  fromDeltas,
+  unpackOrder,
+  type Line,
+  type StopsFile,
+  type TimetableFile
+} from "./format.ts";
 import { distance, toPlane, type Point } from "./geo.ts";
 import { StopGrid } from "./stopGrid.ts";
 
@@ -34,6 +41,8 @@ export interface Patterns {
   stops: Int32Array;
   /** 회차 정류장의 순번. 한 방향으로만 가면 마지막 순번 */
   turn: Int16Array;
+  /** 정류장마다 공식 노선에서 몇 번째인지. 지하철은 모두 0이다. */
+  order: Int16Array;
 
   /** 시각표가 있는 묶음의 차 수. 0이면 배차간격만 아는 묶음이다. */
   trips: Int32Array;
@@ -45,6 +54,8 @@ export interface Patterns {
   first: Int32Array;
   last: Int32Array;
   every: Int32Array;
+  /** 막차와 첫차가 적힌 시각보다 늦게 닿을 수 있는 시간 */
+  lag: Int32Array;
   /** 첫 정류장부터 걸리는 시간. 추정한 노선이면 탈 때는 이르게, 내릴 때는 늦게 잡혀 있다. */
   boardAfter: Int32Array;
   alightAfter: Int32Array;
@@ -67,13 +78,17 @@ export interface Walks {
 
 /**
  * 정류장별 시각이 없는 버스는 거리로 추정한다. 탈 때는 추정보다 일찍 오고 내릴 때는 늦게 닿는다고 봐서,
- * 추정이 빗나가도 막차를 놓치지 않게 한다. 배율의 근거는 pipeline/build/busRun.ts에 있다.
+ * 추정이 빗나가도 막차를 놓치지 않게 한다. 배율의 근거는 docs/data.md에 있다.
  */
-const EARLIEST = 0.85;
+const EARLIEST = 0.75;
 const LATEST = 1.25;
+
+/** 버스 막차는 적힌 시각보다 늦게 오곤 한다. 타는 데는 괜찮지만 갈아탈 차를 놓칠 수 있어서, 내리는 시각에 더한다. */
+const BUS_LAG_SECONDS = 10 * 60;
 
 /** 직선 1m를 걷는 데 드는 시간. 시속 4.4km로 걷고, 길은 직선보다 35% 길다고 본다. */
 const WALK_SECONDS_PER_METER = 1.1;
+const DETOUR = 1.35;
 /** 지상에서 승강장까지 */
 const STATION_ACCESS_SECONDS = 120;
 /** 갈아타려고 걷는 가장 먼 직선거리 */
@@ -112,7 +127,7 @@ export function readStops({ stationLines, names, district, districts, lat, lon }
   };
 }
 
-function readPatterns({ timetables, frequencies }: TimetableFile): Patterns {
+function readPatterns({ lines, timetables, frequencies }: TimetableFile): Patterns {
   const count = timetables.length + frequencies.length;
   const visitCount = [...timetables, ...frequencies].reduce((sum, { stops }) => sum + stops.length, 0);
   const callCount = timetables.reduce((sum, { stops, trips }) => sum + stops.length * trips.length, 0);
@@ -122,12 +137,14 @@ function readPatterns({ timetables, frequencies }: TimetableFile): Patterns {
     start: new Int32Array(count + 1),
     stops: new Int32Array(visitCount),
     turn: new Int16Array(count),
+    order: new Int16Array(visitCount),
     trips: new Int32Array(count),
     timesAt: new Int32Array(count),
     times: new Int32Array(callCount),
     first: new Int32Array(count),
     last: new Int32Array(count),
     every: new Int32Array(count),
+    lag: new Int32Array(count),
     boardAfter: new Int32Array(visitCount),
     alightAfter: new Int32Array(visitCount),
     estimated: new Uint8Array(count)
@@ -149,13 +166,16 @@ function readPatterns({ timetables, frequencies }: TimetableFile): Patterns {
     }
   });
 
-  frequencies.forEach(({ minutes, first, last, every, turn, estimated }, i) => {
+  frequencies.forEach(({ line, minutes, first, last, every, turn, order, estimated }, i) => {
     const p = timetables.length + i;
     patterns.first[p] = first * 60;
     patterns.last[p] = last * 60;
-    patterns.every[p] = every * 60;
+    patterns.lag[p] = lines[line].kind === "지하철" ? 0 : BUS_LAG_SECONDS;
+    // 자주 다니는 버스도 막차만큼은 늦을 수 있다.
+    patterns.every[p] = every && Math.max(every * 60, patterns.lag[p]);
     patterns.estimated[p] = estimated ? 1 : 0;
     if (turn) patterns.turn[p] = turn;
+    if (order) patterns.order.set(unpackOrder(order, minutes.length), patterns.start[p]);
     fromDeltas(minutes).forEach((minute, position) => {
       const visit = patterns.start[p] + position;
       patterns.boardAfter[visit] = minute * 60 * (estimated ? EARLIEST : 1);
@@ -204,6 +224,17 @@ function findTransfers(stops: Stops): Walks {
 export function walkSeconds(stops: Stops, from: number | Point, to: number | Point): number {
   const meters = distance(pointOf(stops, from), pointOf(stops, to));
   return Math.round(meters * WALK_SECONDS_PER_METER) + accessSeconds(stops, from) + accessSeconds(stops, to);
+}
+
+/** 실제로 걷게 될 거리 */
+export function walkMeters(stops: Stops, from: number | Point, to: number | Point): number {
+  return Math.round(distance(pointOf(stops, from), pointOf(stops, to)) * DETOUR);
+}
+
+/** 뛰어서 차를 잡으러 갈 때 걸리는 시간. pace는 1km에 몇 초인지 */
+export function dashSeconds(stops: Stops, from: number | Point, to: number | Point, pace: number): number {
+  const access = (accessSeconds(stops, from) + accessSeconds(stops, to)) / 2;
+  return Math.round((walkMeters(stops, from, to) / 1000) * pace + access);
 }
 
 export function pointOf({ x, y }: Stops, spot: number | Point): Point {

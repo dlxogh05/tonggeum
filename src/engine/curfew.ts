@@ -1,6 +1,7 @@
 import { distance, type Point } from "../network/geo.ts";
 import { walkSeconds, type Network } from "../network/network.ts";
 import { latestTrip, NO_TRIP, readyTime } from "./trips.ts";
+import { patternsThrough } from "./visits.ts";
 
 /** 집에 갈 방법이 없는 곳의 시각. 다른 어떤 시각보다 이르다. */
 export const NEVER = -1;
@@ -11,7 +12,7 @@ export const HOME_WALK_METERS = 1200;
 export const PLACE_WALK_METERS = 700;
 
 /** 네 번까지 갈아탄다. 더 늘려도 결과가 거의 달라지지 않는다. */
-const MAX_RIDES = 5;
+export const MAX_RIDES = 5;
 
 /** 한 번 더 갈아타려면 이만큼은 시간을 벌어야 한다. */
 export const TRANSFER_WORTH = 5 * 60;
@@ -53,7 +54,7 @@ export function findCurfews(network: Network, home: Point, deadline: number): Cu
     const alightBy = byRides.at(-1)!.leaveBy;
     const boardBy = nowhere.slice();
     const boarded: number[] = [];
-    for (const [pattern, lastPosition] of patternsThrough(network, improved)) {
+    for (const [pattern, lastPosition] of patternsThrough(network, improved, Math.max)) {
       const start = patterns.start[pattern];
       let trip = NO_TRIP;
       for (let position = lastPosition; position >= 0; position--) {
@@ -89,20 +90,6 @@ export function findCurfews(network: Network, home: Point, deadline: number): Cu
     byRides.push({ boardBy, leaveBy });
   }
   return { home, deadline, byRides };
-}
-
-/** 정류장들을 지나는 묶음마다, 그 가운데 가장 뒤에 있는 순번 */
-function patternsThrough({ visits, patterns }: Network, stops: readonly number[]): [number, number][] {
-  const lastPosition = new Int16Array(patterns.count).fill(-1);
-  const found: number[] = [];
-  for (const stop of stops) {
-    for (let v = visits.start[stop]; v < visits.start[stop + 1]; v++) {
-      const pattern = visits.pattern[v];
-      if (lastPosition[pattern] < 0) found.push(pattern);
-      lastPosition[pattern] = Math.max(lastPosition[pattern], visits.position[v]);
-    }
-  }
-  return found.map((pattern) => [pattern, lastPosition[pattern]]);
 }
 
 /** 정류장이 아닌 곳에서 차를 0번, 1번, 2번, … 탈 때의 마지막 출발 시각 */

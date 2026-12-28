@@ -31,20 +31,20 @@ type Row = Record<string, string>;
 export async function buildGyeonggiBus(dir: string): Promise<Schedule> {
   const routes = await readGyeonggiTable(dir, "route");
   const visits = Map.groupBy(await readGyeonggiTable(dir, "routestation"), (row) => `${row.routeId} ${row.upDown}`);
-  const stopsOf = (route: Row, label: string) =>
-    (visits.get(`${route.routeId} ${label}`) ?? []).sort((a, b) => Number(a.staOrder) - Number(b.staOrder)).map(toStop);
+  const rowsOf = (route: Row, label: string) =>
+    (visits.get(`${route.routeId} ${label}`) ?? []).toSorted((a, b) => Number(a.staOrder) - Number(b.staOrder));
   const schedule: Schedule = { stops: [], frequencies: [], trains: [] };
 
   for (const route of routes) {
     const kind = KINDS[route.routeTypeCd];
     if (!kind || route.routeName.includes("예약")) continue;
-    const pace = measurePace(route, stopsOf(route, "상행")) ?? TYPICAL_PACE[kind] ?? 1;
+    const pace = measurePace(route, rowsOf(route, "상행").map(toStop)) ?? TYPICAL_PACE[kind] ?? 1;
     for (const [label, direction] of Object.entries(DIRECTIONS)) {
-      const stops = stopsOf(route, label);
-      const patterns = toPatterns(route, kind, direction, stops, pace);
+      const rows = rowsOf(route, label);
+      const patterns = toPatterns(route, kind, direction, rows, pace);
       if (patterns.length === 0) continue;
       schedule.frequencies.push(...patterns);
-      schedule.stops.push(...stops);
+      schedule.stops.push(...rows.map(toStop));
     }
   }
 
@@ -80,9 +80,10 @@ function toPatterns(
   route: Row,
   kind: LineKind,
   direction: "up" | "down",
-  stops: Stop[],
+  rows: Row[],
   pace: number
 ): FrequencySchedule[] {
+  const stops = rows.map(toStop);
   const minutes = estimateMinutes(stops);
   const served = stops.map((_, i) => i).filter((i) => !PASSES_THROUGH.test(stops[i].name));
   if (served.length < 2) return [];
@@ -94,8 +95,10 @@ function toPatterns(
     return {
       line: route.routeName,
       kind,
+      route: `G${route.routeId}`,
       days,
       stops: served.map((i) => stops[i].id),
+      orders: served.map((i) => Number(rows[i].staOrder)),
       minutes: served.map((i) => Math.round(minutes[i] * pace)),
       ...parsed,
       estimated: true as const

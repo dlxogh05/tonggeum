@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { curfewsAt, findCurfews, NEVER, type Curfews } from "../src/engine/curfew.ts";
-import { findJourney, type Ride } from "../src/engine/journey.ts";
+import { findRoute, toJourney, type Ride } from "../src/engine/journey.ts";
 import { latestByBruteForce } from "./exhaustive.ts";
 import { createRandom, createRandomNetwork, randomPoint } from "./randomNetwork.ts";
 
@@ -31,8 +31,8 @@ describe("아무렇게나 만든 노선망 300개에서", () => {
       curfewsAt(network, findCurfews(network, home, DEADLINE), place).forEach((_, rides, byRides) => {
         const leave = Math.max(...byRides.slice(0, rides + 1));
         if (leave === NEVER) return;
-        const last = findJourney(network, place, home, leave, rides);
-        const late = findJourney(network, place, home, leave + 1, rides);
+        const last = findRoute(network, place, home, leave, rides);
+        const late = findRoute(network, place, home, leave + 1, rides);
         expect(last?.arrive, `씨앗 ${seed}, ${rides}번 타기`).toBeLessThanOrEqual(DEADLINE);
         expect(late?.arrive ?? Infinity, `씨앗 ${seed}, ${rides}번 타기`).toBeGreaterThan(DEADLINE);
         checked++;
@@ -47,8 +47,9 @@ describe("아무렇게나 만든 노선망 300개에서", () => {
       const network = createRandomNetwork(random);
       const home = randomPoint(random);
       const place = randomPoint(random);
-      const journey = findJourney(network, place, home, 22 * 3600, 5);
-      if (!journey) continue;
+      const route = findRoute(network, place, home, 22 * 3600, 5);
+      if (!route) continue;
+      const journey = toJourney(network, route);
       let clock = journey.leave;
       for (const leg of journey.legs) {
         if (leg.mode === "walk") {

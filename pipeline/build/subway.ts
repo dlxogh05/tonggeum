@@ -95,11 +95,8 @@ const PUBLISHED = {
   인천2호선: { first: "05:30", last: "24:12", every: 8, minutes: 53 }
 };
 
-/** 에버라인은 막차에만 역별 시각이 있고 그 앞은 "21:00 ~ 23:30 운행간격 10분"으로 적혀 있다. */
-const EVERLINE_INTERVAL = 10;
-
-/** 이보다 일찍 끝나는 열차는 막차를 따질 때 쓸 일이 없다. */
-const EVENING = 16 * 60;
+/** 에버라인은 막차에만 역별 시각이 있고 그 앞은 "5:30 ~ 7:00 운행간격 10분"처럼 적혀 있다. 가장 뜸할 때가 10분이다. */
+const EVERLINE = { first: 5.5 * 60, every: 10 };
 
 export async function buildSubway(dir: string): Promise<Schedule> {
   const rows = (await readXlsx(join(dir, "운행정보.xlsx"))) as unknown as TrainRow[];
@@ -137,8 +134,7 @@ function mergeOperators([own, ...others]: Train[][]): Train[] {
 
 function groupTrains(line: string, trains: Train[], stopIds: (names: string[]) => string[]): TrainSchedule[] {
   const hasSaturday = trains.some((train) => /토|주말/.test(train.day));
-  const evening = trains.filter((train) => train.times.at(-1)! >= EVENING);
-  const groups = Map.groupBy(evening, (train) => `${train.day} ${train.stations.join(" ")}`);
+  const groups = Map.groupBy(trains, (train) => `${train.day} ${train.stations.join(" ")}`);
   return [...groups.values()].flatMap((group) => {
     const stops = stopIds(group[0].stations);
     const days = readDays(group[0].day, hasSaturday);
@@ -172,9 +168,8 @@ function repeatLastTrain({ trips, ...pattern }: TrainSchedule): FrequencySchedul
     {
       ...pattern,
       minutes: last.map((time) => time - last[0]),
-      first: EVENING,
       last: last[0],
-      every: EVERLINE_INTERVAL
+      ...EVERLINE
     }
   ];
 }

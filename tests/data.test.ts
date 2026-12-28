@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { findCurfews } from "../src/engine/curfew.ts";
-import { findLastJourneys } from "../src/engine/journey.ts";
+import { findLastRoutes } from "../src/engine/journey.ts";
 import { rankMeetings } from "../src/engine/meeting.ts";
 import { dayTypes, type PlacesFile, type StopsFile, type TimetableFile } from "../src/network/format.ts";
 import { toPlane } from "../src/network/geo.ts";
@@ -32,7 +32,7 @@ describe.each(dayTypes)("배포하는 자료, %s", (day) => {
     expect(evenings.at(-1)!.until).toBeGreaterThan(hours(20));
 
     for (const { area, until } of evenings.filter((_, i) => i % SAMPLE_EVERY === 0)) {
-      const [latest] = findLastJourneys(network, curfews, areas[area]);
+      const [latest] = findLastRoutes(network, curfews, areas[area]);
       expect(latest.leave).toBe(until);
       expect(latest.arrive).toBeLessThanOrEqual(DEADLINE);
     }

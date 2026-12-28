@@ -58,6 +58,7 @@ function toPatterns(route: SeoulBusRoute, kind: LineKind, rows: SeoulBusStop[]):
         ...out,
         stops: [...out.stops, ...back.stops],
         minutes: [...out.minutes, ...back.minutes.map((minute) => resume + minute)],
+        orders: [...out.orders!, ...back.orders!],
         turn
       };
       return [joined];
@@ -74,8 +75,10 @@ function traceHalf(route: SeoulBusRoute, kind: LineKind, rows: SeoulBusStop[]): 
   return {
     line: route.busRouteNm,
     kind,
+    route: `S${route.busRouteId}`,
     days: dayTypes,
     stops: rows.map((row) => row.station),
+    orders: rows.map((row) => Number(row.seq)),
     minutes: last.minutes,
     first: Math.min(first?.start ?? last.start, last.start),
     last: last.start,
