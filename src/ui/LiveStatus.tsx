@@ -17,7 +17,7 @@ export function LiveStatus({ live: { ride, walk, vehicles, mine, isGone }, onSho
   if (!shown) return isGone && <p className="live-status">오늘은 운행이 끝났어요</p>;
 
   const unit = ride.line.kind === "지하철" ? "역" : "정류장";
-  const away = shown.stopsAway === 0 ? "들어오는 중" : `${shown.stopsAway}${unit} 전`;
+  const away = shown.ahead.length === 0 ? "들어오는 중" : `${shown.ahead.length}${unit} 전`;
   const until = shown.arrival === null ? null : shown.arrival - time;
   const next = mine && vehicles.find(({ arrival }) => arrival !== null && arrival > mine.arrival!);
   return (

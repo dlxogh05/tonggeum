@@ -33,6 +33,8 @@ export interface FrequencySchedule extends Pattern {
 /** 열차마다 역별 시각이 있는 노선 */
 export interface TrainSchedule extends Pattern {
   trips: number[][];
+  /** 열차번호 */
+  numbers: number[];
 }
 
 /** 원본 하나를 읽은 결과 */

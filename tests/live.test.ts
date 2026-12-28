@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import live from "../api/live.ts";
 import type { Journey, Ride } from "../src/engine/journey.ts";
+import type { Train } from "../src/engine/trains.ts";
 import { lastCallOf, liveQuery, look } from "../src/live/approaching.ts";
-import type { LiveBuses, LiveTrains } from "../src/live/live.ts";
+import type { LiveBuses, LiveTrain, LiveTrains } from "../src/live/live.ts";
+import { isSameStation } from "../src/live/stations.ts";
 import type { Stops } from "../src/network/network.ts";
 import { hours } from "../src/plan/clock.ts";
 
@@ -121,21 +123,37 @@ describe("실시간 정보를 묻는 서버 함수", () => {
     ]);
   });
 
-  it("지하철은 다음 역과 종착역까지 알려 준다", async () => {
-    const train = { subwayId: "1002", btrainSttus: "일반", recptnDt: "2026-12-29 00:20:20", lstcarAt: "0" };
-    answerWith({
-      "realtimeStationArrival/0/40/%EA%B0%95%EB%82%A8": {
-        errorMessage: { code: "INFO-000" },
-        realtimeArrivalList: [
-          { ...train, btrainNo: "2345", trainLineNm: "성수행 - 역삼방면", bstatnNm: "성수", barvlDt: "130", arvlMsg3: "교대", arvlCd: "99" },
-          { ...train, btrainNo: "2347", trainLineNm: "성수행 - 역삼방면", bstatnNm: "성수", barvlDt: "0", arvlMsg3: "신림", arvlCd: "99", lstcarAt: "1" }
-        ]
-      }
-    });
-    const towards = { line: "2호선", towards: "역삼", terminal: "성수", isExpress: false };
-    expect((await ask(`station=${encodeURIComponent("강남")}`)).body.trains).toEqual([
-      { id: "2345", seconds: 120, at: "교대", isLast: false, ...towards },
-      { id: "2347", seconds: null, at: "신림", isLast: true, ...towards }
+  const trainsAt = async (station: string, realtimeArrivalList: unknown[]) => {
+    answerWith({ [`Arrival/0/40/${encodeURIComponent(station)}`]: { errorMessage: { code: "INFO-000" }, realtimeArrivalList } });
+    return (await ask(`station=${encodeURIComponent(station)}`)).body.trains;
+  };
+
+  it("지하철은 시각표에 적힌 번호와 지금 있는 역을 알려 준다", async () => {
+    const to = { trainLineNm: "성수행 - 역삼방면", bstatnNm: "성수" };
+    const train = { subwayId: "1002", btrainSttus: "일반", recptnDt: "2026-12-29 00:20:20", arvlCd: "99", ...to };
+    const answer = { line: "2호선", towards: "역삼", terminal: "성수", isExpress: false };
+    expect(
+      await trainsAt("강남", [
+        { ...train, btrainNo: "2345", arvlMsg3: "교대" },
+        { ...train, btrainNo: "3017", arvlMsg3: "신림", recptnDt: "2026-12-29 00:19:30" },
+        { ...train, btrainNo: "2343", arvlMsg3: "강남", arvlCd: "2" }
+      ])
+    ).toEqual([
+      { id: "2호선 3017", number: 2017, at: "신림", ago: 60, ...answer },
+      { id: "2호선 2345", number: 2345, at: "교대", ago: 10, ...answer }
+    ]);
+  });
+
+  it("두 번 알려 온 열차는 새로 적은 것만 남기고, 신분당선은 번호와 때를 믿지 않는다", async () => {
+    const train = { btrainSttus: "급행", trainLineNm: "동두천행 - 제기동방면 (급행)", bstatnNm: "동두천", arvlCd: "99" };
+    const trains = await trainsAt("남한산성입구(성남법원,검찰청)", [
+      { ...train, subwayId: "1001", btrainNo: "0802", arvlMsg3: "동묘앞", recptnDt: "2026-12-29 00:20:20" },
+      { ...train, subwayId: "1001", btrainNo: "0802", arvlMsg3: "동대문", recptnDt: "2026-12-29 00:19:50" },
+      { ...train, subwayId: "1077", btrainNo: "13", arvlMsg3: "판교", recptnDt: "2026-12-29 00:26:50" }
+    ]);
+    expect(trains).toMatchObject([
+      { number: 802, at: "동묘앞", ago: 10, towards: "제기동", isExpress: true },
+      { number: null, at: "판교", ago: null }
     ]);
   });
 
@@ -165,7 +183,8 @@ const ride: Ride = {
   opensAt: hours(5),
   isLast: true,
   estimated: false,
-  approach: [0, 1, 2, 3, 4, 5].map((stop) => ({ stop, order: stop + 1 }))
+  approach: [0, 1, 2, 3, 4, 5].map((stop) => ({ stop, order: stop + 1 })),
+  trains: []
 };
 /** 정류장까지 5분 걷는다. */
 const journey: Journey = { leave: AT + 780, arrive: AT + 1800, legs: [{ mode: "walk", seconds: 300 }, ride] };
@@ -182,8 +201,8 @@ const lookAt = (answer: LiveBuses | LiveTrains, { leave = journey.leave, canLeav
 describe("다가오는 차 가운데 내가 탈 차", () => {
   it("걸어가 닿은 뒤에 오는 첫 차를 고르고 가까운 차부터 놓는다", () => {
     const { vehicles, mine } = lookAt({ buses: [bus(1, null), bus(3, 1100), bus(5, 200)] });
-    expect(vehicles.map(({ stopsAway }) => stopsAway)).toEqual([1, 3, 5]);
-    expect(mine).toMatchObject({ stopsAway: 3, arrival: AT + 1100, place: { x: 2000, y: 0 } });
+    expect(vehicles.map(({ ahead }) => ahead.length)).toEqual([1, 3, 5]);
+    expect(mine).toMatchObject({ ahead: [3, 4, 5], arrival: AT + 1100, rideTime: 600, place: { x: 2000, y: 0 } });
   });
 
   it("타는 곳을 지나간 차와 너무 멀리 있는 차는 뺀다", () => {
@@ -222,25 +241,89 @@ describe("다가오는 차 가운데 내가 탈 차", () => {
 });
 
 describe("지하철", () => {
-  const subway: Ride = { ...ride, line: { name: "2호선", kind: "지하철" }, approach: ride.approach.map(({ stop }) => ({ stop, order: 0 })) };
-  const train = { line: "2호선", isExpress: false, isLast: false, seconds: 400, towards: "종합운동장", terminal: "성수" };
-  const trains = [
-    { ...train, id: "맞음", at: "강남" },
-    { ...train, id: "반대", at: "강남", towards: "선릉" },
-    { ...train, id: "먼저 끝남", at: "교대", terminal: "잠실새내" },
-    { ...train, id: "내릴 역까지", at: "서초", terminal: "잠실나루(종착)" },
-    { ...train, id: "다른 노선", at: "강남", line: "신분당선" }
-  ];
+  /** 0에서 떠나 2분마다 한 역씩 지나 5에 due에 오는 열차 */
+  const run = (number: number, due: number, change: Partial<Train> = {}): Train => ({
+    number,
+    terminal: 9,
+    approach: [0, 1, 2, 3, 4, 5].map((stop) => ({ stop, time: due - (5 - stop) * 120 })),
+    arrive: due + 600,
+    isLast: false,
+    ...change
+  });
+  const subway = (trains: Train[], line = "2호선"): Journey => ({
+    ...journey,
+    legs: [journey.legs[0], { ...ride, line: { name: line, kind: "지하철" }, trains }]
+  });
+  const train = { id: "", line: "2호선", number: 2001, at: "강남", ago: 30, towards: "종합운동장", terminal: "잠실나루", isExpress: false };
+  const see = (runs: Train[], trains: Partial<LiveTrain>[], at = AT + 900) =>
+    look(subway(runs), stops, { trains: trains.map((each) => ({ ...train, ...each })) }, at, true);
 
-  it("역 이름으로 묻고, 노선과 방향이 맞고 내릴 역까지 가는 열차만 남긴다", () => {
-    expect(liveQuery(subway, stops)).toBe(`station=${encodeURIComponent("삼성")}`);
-    const journeyBySubway = { ...journey, legs: [journey.legs[0], subway] };
-    const { vehicles } = look(journeyBySubway, stops, { trains }, AT, true);
-    expect(vehicles.map(({ id, stopsAway }) => [id, stopsAway])).toEqual([["맞음", 3], ["내릴 역까지", 5]]);
+  it("시각표에서 번호가 같은 열차를 찾아, 제때 오면 시각표대로 늦으면 늦은 만큼 늦게 온다고 본다", () => {
+    const runs = [run(2001, AT + 1200)];
+    // 시각표로는 강남에 AT + 840에 있을 열차다.
+    expect(see(runs, [{}], AT + 860).vehicles).toMatchObject([{ ahead: [3, 4, 5], arrival: AT + 1200, rideTime: 600 }]);
+    // 330초 늦었고, 남은 360초를 조금 서둘러 온다.
+    expect(see(runs, [{}], AT + 1200).vehicles[0].arrival).toBe(AT + 1170 + 306);
+    // 다음 역에 닿았다는 소식이 늦어지면 그만큼 미룬다.
+    expect(see(runs, [{ ago: 400 }], AT + 1500).vehicles[0].arrival).toBe(AT + 1500 + 204);
   });
 
-  it("실시간을 알려 주지 않는 노선은 묻지 않는다", () => {
-    expect(liveQuery({ ...subway, line: { name: "용인에버라인", kind: "지하철" } }, stops)).toBeNull();
+  it("기점에서 기다리거나 기점으로 가는 중인 열차는 시각표대로 떠난다", () => {
+    const runs = [run(2001, AT + 1200)];
+    for (const at of ["서초", "방배"]) {
+      const { vehicles } = see(runs, [{ at, ago: 1500 }], AT);
+      expect(vehicles, at).toMatchObject([{ ahead: [1, 2, 3, 4, 5], arrival: AT + 1200, place: { x: 0, y: 0 } }]);
+    }
+  });
+
+  it("이미 떠난 열차와 위치를 오래 알려 오지 않은 열차는 뺀다", () => {
+    const runs = [run(2001, AT + 1200), run(2003, AT + 1500)];
+    expect(see(runs, [{ at: "삼성", ago: 20 }], AT + 1210).vehicles).toMatchObject([{ ahead: [], arrival: AT + 1200 }]);
+    expect(see(runs, [{ at: "삼성", ago: 90 }], AT + 1280).vehicles).toEqual([]);
+    expect(see(runs, [{ number: 2003, ago: 700 }], AT + 1800).vehicles).toEqual([]);
+  });
+
+  it("번호를 모르는 열차는 지금 그 역을 지날 열차로 보되, 완행이고 방향과 종착역이 맞아야 한다", () => {
+    const unknown = { number: null, ago: null };
+    const { vehicles } = see(
+      [run(2001, AT + 1200), run(2003, AT + 1800)],
+      [
+        { ...unknown, id: "앞차" },
+        { ...unknown, id: "뒤차", at: "서초" },
+        { ...unknown, id: "반대", towards: "선릉" },
+        { ...unknown, id: "먼저 끝남", terminal: "잠실새내" },
+        { ...unknown, id: "급행", isExpress: true },
+        { ...unknown, id: "다른 노선", line: "신분당선" }
+      ],
+      AT + 1080
+    );
+    // 앞차는 두 역 앞(선릉)을 지났을 때인데 아직 강남에 있다. 빨라야 이제 역삼에 닿는다.
+    expect(vehicles.map(({ id, arrival }) => [id, arrival])).toEqual([
+      ["앞차", AT + 1080 + 204],
+      ["뒤차", AT + 1800]
+    ]);
+  });
+
+  it("뒤에 오는 급행이 먼저 내려 주면 급행을 고른다", () => {
+    const runs = [run(2001, AT + 1200), run(9501, AT + 1260, { arrive: AT + 1600, isLast: true })];
+    const { mine } = see(runs, [{ id: "완행" }, { id: "급행", number: 9501, isExpress: true }], AT);
+    expect(mine).toMatchObject({ id: "급행", isLast: true, rideTime: 340 });
+  });
+
+  it("실시간 정보에 적힌 이름으로 묻고, 알려 주지 않는 노선은 묻지 않는다", () => {
+    const query = (line: string, name: string) =>
+      liveQuery({ ...ride, line: { name: line, kind: "지하철" }, approach: [{ stop: 0, order: 0 }] }, { names: [name] } as unknown as Stops);
+    expect(query("2호선", "삼성역")).toBe(`station=${encodeURIComponent("삼성")}`);
+    expect(query("5호선", "올림픽공원역")).toBe(`station=${encodeURIComponent("올림픽공원(한국체대)")}`);
+    expect(query("9호선", "올림픽공원역")).toBe(`station=${encodeURIComponent("올림픽공원")}`);
+    expect(query("에버라인", "기흥역")).toBeNull();
     expect(liveQuery(ride, stops)).toBe("route=S100100025&stop=6");
+  });
+
+  it("이름이 다르게 적혀도 같은 역인 줄 안다", () => {
+    expect(isSameStation("1호선", "평택지제역", "지제")).toBe(true);
+    expect(isSameStation("6호선", "응암역", "응암순환(상선)")).toBe(true);
+    expect(isSameStation("8호선", "천호역", "천호(풍납토성)")).toBe(true);
+    expect(isSameStation("2호선", "신촌역", "신천")).toBe(false);
   });
 });

@@ -39,6 +39,8 @@ export interface TimetablePattern {
   stops: number[];
   /** 열차마다 [첫 역 시각, 다음 역까지 분, 그다음 역까지 분, …] */
   trips: number[][];
+  /** 열차번호. 앞 열차와의 차이로 적는다. */
+  numbers: number[];
 }
 
 export interface TimetableFile {

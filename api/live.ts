@@ -16,7 +16,7 @@ export default {
     const station = searchParams.get("station") ?? "";
     try {
       if (region && stop > 0) return answer(await busesTo[region as Region](id, stop));
-      if (/^[가-힣\w().· ]{1,20}$/.test(station)) return answer({ trains: await trainsTo(station) });
+      if (/^[가-힣\w().,· ]{1,20}$/.test(station)) return answer({ trains: await trainsTo(station) });
       return Response.json({ error: "route와 stop, 또는 station이 있어야 해요." }, { status: 400 });
     } catch (error) {
       // 요청 주소에 인증키가 들어 있으므로 까닭은 이름만 적는다.
@@ -138,7 +138,8 @@ const SUBWAY_LINES: Record<string, string> = {
   1077: "신분당선",
   1081: "경강선",
   1092: "우이신설선",
-  1093: "서해선"
+  1093: "서해선",
+  1094: "신림선"
 };
 
 async function trainsTo(station: string): Promise<LiveTrain[]> {
@@ -148,26 +149,37 @@ async function trainsTo(station: string): Promise<LiveTrain[]> {
   );
   // INFO-200은 오는 열차가 없다는 뜻이다.
   if (errorMessage && !["INFO-000", "INFO-200"].includes(errorMessage.code)) throw new Upstream(errorMessage.code);
-  return listOf(realtimeArrivalList).map((train) => {
-    const [, towards = ""] = /- (.+?)방면/.exec(String(train.trainLineNm)) ?? [];
-    return {
-      id: String(train.btrainNo),
-      seconds: secondsOf(train),
-      isLast: train.lstcarAt === "1",
-      line: SUBWAY_LINES[String(train.subwayId)] ?? "",
-      at: String(train.arvlMsg3),
-      towards,
-      terminal: String(train.bstatnNm),
-      isExpress: train.btrainSttus !== "일반"
-    };
-  });
+  const trains = listOf(realtimeArrivalList)
+    .filter(({ arvlCd }) => arvlCd !== LEFT)
+    .map((train) => {
+      const line = SUBWAY_LINES[String(train.subwayId)] ?? "";
+      const id = String(train.btrainNo);
+      const [, towards = ""] = /- (.+?)방면/.exec(String(train.trainLineNm)) ?? [];
+      // 신분당선은 열차번호 대신 차량 번호를 주고 시계도 몇 분 빠르다.
+      const isVague = line === "신분당선";
+      return {
+        id: `${line} ${id}`,
+        line,
+        number: isVague ? null : numberOf(line, id),
+        at: String(train.arvlMsg3),
+        ago: isVague ? null : ageOf(train.recptnDt),
+        towards,
+        terminal: String(train.bstatnNm),
+        isExpress: train.btrainSttus !== "일반"
+      };
+    });
+  // 1호선은 두 운영사가 같은 열차를 따로 알려 주기도 한다. 나중에 적은 것만 남긴다.
+  const oldestFirst = trains.toSorted((a, b) => (b.ago ?? 0) - (a.ago ?? 0));
+  return [...new Map(oldestFirst.map((train) => [train.id, train])).values()];
 }
 
-/** 멀리 있는 열차는 barvlDt가 0으로 오고 몇 역 전인지만 적혀 있다. */
-function secondsOf({ barvlDt, arvlCd, recptnDt }: Row): number | null {
-  const seconds = Number(barvlDt);
-  const isHere = arvlCd === "0" || arvlCd === "1";
-  return seconds > 0 || isHere ? Math.max(seconds - ageOf(recptnDt), 0) : null;
+/** 물은 역을 이미 떠났다는 arvlCd */
+const LEFT = "2";
+
+/** 시각표에 적힌 열차번호. 2호선은 어떤 열차를 3으로 시작하는 번호로 알려 준다(3017 = 2017). */
+function numberOf(line: string, id: string): number {
+  const digits = id.replace(/\D/g, "");
+  return Number(line === "2호선" ? digits.replace(/^3/, "2") : digits);
 }
 
 /** 한국 시각으로 적힌 "2026-12-29 04:14:48.0"에서 지금까지 흐른 시간(초) */

@@ -142,7 +142,14 @@ function groupTrains(line: string, trains: Train[], stopIds: (names: string[]) =
   return [...groups.values()].flatMap((group) => {
     const stops = stopIds(group[0].stations);
     const days = readDays(group[0].day, hasSaturday);
-    return splitOvertaking(group.map((train) => train.times)).map((trips) => ({ line, kind: "지하철", days, stops, trips }));
+    return splitOvertaking(group).map((lane) => ({
+      line,
+      kind: "지하철",
+      days,
+      stops,
+      trips: lane.map(({ times }) => times),
+      numbers: lane.map(({ number }) => number)
+    }));
   });
 }
 
@@ -155,17 +162,17 @@ function readDays(label: string, hasSaturday: boolean): DayType[] {
 }
 
 /** 엔진은 같은 묶음 안에서 먼저 떠난 열차가 먼저 도착한다고 본다. 추월하는 급행은 묶음을 나눈다. */
-function splitOvertaking(trips: number[][]): number[][][] {
-  const lanes: number[][][] = [];
-  for (const trip of trips.toSorted((a, b) => a[0] - b[0])) {
-    const lane = lanes.find((candidate) => candidate.at(-1)!.every((time, i) => time <= trip[i]));
-    if (lane) lane.push(trip);
-    else lanes.push([trip]);
+function splitOvertaking(trains: Train[]): Train[][] {
+  const lanes: Train[][] = [];
+  for (const train of trains.toSorted((a, b) => a.times[0] - b.times[0])) {
+    const lane = lanes.find((candidate) => candidate.at(-1)!.times.every((time, i) => time <= train.times[i]));
+    if (lane) lane.push(train);
+    else lanes.push([train]);
   }
   return lanes;
 }
 
-function repeatLastTrain({ trips, ...pattern }: TrainSchedule): FrequencySchedule[] {
+function repeatLastTrain({ trips, numbers, ...pattern }: TrainSchedule): FrequencySchedule[] {
   const last = trips.at(-1)!;
   if (last[0] < 23 * 60) return [];
   return [

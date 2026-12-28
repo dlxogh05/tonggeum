@@ -64,8 +64,12 @@ describe("아무렇게나 만든 노선망 300개에서", () => {
       const journey = route && toJourney(network, route);
       const first = journey?.legs.find((leg) => leg.mode === "ride");
       if (!first) continue;
-      const scheduled = first.depart + (first.wait ?? 0);
-      const [onTime, ...late] = [0, 10, 40, 90].map((minutes) => retime(network, journey!, home, scheduled + minutes * 60));
+      const comesAt = first.depart + (first.wait ?? 0);
+      const [onTime, ...late] = [0, 10, 40, 90].map((minutes) => {
+        const delay = minutes * 60;
+        const seen = { depart: comesAt + delay, arrive: first.arrive + delay, towards: first.towards };
+        return retime(network, journey!, home, seen);
+      });
       expect(onTime!.arrive, `씨앗 ${seed}`).toBeLessThanOrEqual(journey!.arrive);
       // 한 번 갈아탈 차를 놓칠 만큼 늦었으면 더 늦어도 못 간다.
       const firstMiss = late.indexOf(null);

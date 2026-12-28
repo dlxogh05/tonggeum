@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { Journey } from "../engine/journey.ts";
-import { canCatch, lastCallOf, type Live } from "../live/approaching.ts";
+import { boarded, canCatch, lastCallOf, type Live } from "../live/approaching.ts";
 import type { DayType } from "../network/format.ts";
 import type { Point } from "../network/geo.ts";
 import type { Stops } from "../network/network.ts";
@@ -117,8 +117,8 @@ function useSighted(
     "findSighted",
     useMemo(() => {
       const sightings = options.flatMap((option, i) => {
-        const comesAt = lives[i]?.mine?.arrival ?? null;
-        return option && comesAt !== null ? [[i, { journey: option.journey, comesAt }] as const] : [];
+        const mine = lives[i]?.mine;
+        return option && mine ? [[i, { journey: option.journey, seen: boarded(mine) }] as const] : [];
       });
       return trip && sightings.length > 0 ? { trip, sightings: new Map(sightings) } : null;
     }, [trip, options, lives])

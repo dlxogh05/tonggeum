@@ -1,4 +1,4 @@
-import type { Journey } from "../engine/journey.ts";
+import type { Journey, Seen } from "../engine/journey.ts";
 import type { Meeting } from "../engine/meeting.ts";
 import type { DayType } from "../network/format.ts";
 import type { Point } from "../network/geo.ts";
@@ -32,10 +32,10 @@ export interface Trip {
   home: Point;
 }
 
-/** 시각표로 찾은 길과, 거기서 처음 타는 차가 실제로 오는 시각 */
+/** 시각표로 찾은 길과, 거기서 처음 타는 차를 실제로 보고 알게 된 것 */
 export interface Sighting {
   journey: Journey;
-  comesAt: number;
+  seen: Seen;
 }
 
 /** 집 한 곳에 돌아가는 길 */

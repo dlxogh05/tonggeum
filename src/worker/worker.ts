@@ -44,7 +44,7 @@ const tasks: { [T in TaskName]: (input: Input<T>) => Promise<Output<T>> } = {
   },
   async findSighted({ trip: { day, home }, sightings }) {
     const network = await openNetwork(day);
-    return new Map([...sightings].map(([i, { journey, comesAt }]) => [i, retime(network, journey, home, comesAt)]));
+    return new Map([...sightings].map(([i, { journey, seen }]) => [i, retime(network, journey, home, seen)]));
   },
   async findFallback({ trip: { day, place, home }, tomorrow, missedAt }) {
     const [tonight, nextDay] = await Promise.all([openNetwork(day), openNetwork(tomorrow)]);

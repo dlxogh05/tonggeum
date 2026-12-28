@@ -39,8 +39,12 @@ export function createRandomNetwork(random: Random, [fewest, most] = [3, 9]): Ne
   for (let line = 0; line < lineCount; line++) {
     const route = shuffle(random, count).slice(0, random.integer(2, 8));
     const hops = [0, ...route.slice(1).map(() => random.integer(0, 9))];
-    if (random.next() < 0.5) timetable.timetables.push({ line, stops: toDeltas(route), trips: createTrips(random, hops) });
-    else timetable.frequencies.push(createFrequency(random, line, route, hops));
+    if (random.next() < 0.5) {
+      const trips = createTrips(random, hops);
+      timetable.timetables.push({ line, stops: toDeltas(route), trips, numbers: trips.map(() => 1) });
+    } else {
+      timetable.frequencies.push(createFrequency(random, line, route, hops));
+    }
   }
   return buildNetwork(stops, timetable);
 }

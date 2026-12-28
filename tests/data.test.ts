@@ -4,6 +4,7 @@ import { findCurfews } from "../src/engine/curfew.ts";
 import { findLastRoutes } from "../src/engine/journey.ts";
 import { rankMeetings } from "../src/engine/meeting.ts";
 import { dayTypes, type PlacesFile, type StopsFile, type TimetableFile } from "../src/network/format.ts";
+import { LIVE_NAMES } from "../src/live/stations.ts";
 import { distance, toPlane } from "../src/network/geo.ts";
 import { buildNetwork, pointOf } from "../src/network/network.ts";
 import { hours } from "../src/plan/clock.ts";
@@ -22,6 +23,12 @@ const DEADLINE = hours(29);
 const FASTEST = 120 / 3.6;
 /** 길까지 찾는 것은 느려서 번화가 열몇 곳에 한 번만 한다. */
 const SAMPLE_EVERY = 12;
+
+it("실시간 정보에 다른 이름으로 올라 있는 역이 모두 자료에 있다", () => {
+  const { stationLines, names } = stopsFile;
+  const known = new Set(stationLines.flatMap((line, i) => [names[i], `${line} ${names[i]}`]));
+  expect(Object.keys(LIVE_NAMES).filter((name) => !known.has(`${name}역`))).toEqual([]);
+});
 
 /** 새로 받은 시각표가 이상하면 배포하기 전에 여기서 걸린다. */
 describe.each(dayTypes)("배포하는 자료, %s", (day) => {
@@ -45,6 +52,21 @@ describe.each(dayTypes)("배포하는 자료, %s", (day) => {
       }
     }
     expect([...odd]).toEqual([]);
+  });
+
+  it("한 노선에 번호가 같은 열차가 없어서 실시간 열차와 맞출 수 있다", () => {
+    const { patterns, lines } = network;
+    const seen = new Set<string>();
+    const twice: string[] = [];
+    for (let p = 0; p < patterns.count; p++) {
+      for (let trip = 0; trip < patterns.trips[p]; trip++) {
+        const train = `${lines[patterns.line[p]].name} ${patterns.numbers[patterns.numbersAt[p] + trip]}`;
+        if (seen.has(train)) twice.push(train);
+        seen.add(train);
+      }
+    }
+    expect(seen.size).toBeGreaterThan(5000);
+    expect(twice).toEqual([]);
   });
 
   it.each(Object.entries(HOMES))("%s에 사는 사람이 번화가에서 돌아온다", (_, home) => {

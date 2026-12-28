@@ -22,6 +22,7 @@ import {
   NO_TRIP,
   readyTime
 } from "./trips.ts";
+import { delayTrain, trainsAround, type Train } from "./trains.ts";
 import { servicesOf, type Service } from "./visits.ts";
 
 /** 집까지 가는 길. 화면에는 toJourney로 풀어서 보인다. */
@@ -60,6 +61,8 @@ export interface Ride {
   estimated: boolean;
   /** 차가 타는 곳에 오기까지 지나는 정류장. 맨 뒤가 타는 곳이다. */
   approach: Approach[];
+  /** 이 차 앞뒤로 다니는 같은 노선의 열차. 처음 타는 지하철에만 있다. */
+  trains: Train[];
 }
 
 export interface Approach {
@@ -189,16 +192,17 @@ function sameLine(network: Network, { pattern, boardAt, alightAt }: Boarding): S
   return servicesOf(network, lines[patterns.line[pattern]], from, to);
 }
 
-/** 처음 타는 차가 comesAt에 온다는 것을 알 때의 길. 내릴 곳까지는 그대로 가고 거기서부터 다시 찾는다. */
-export function retime(network: Network, { leave, legs }: Journey, home: Point, comesAt: number): Journey | null {
+/** 차를 실제로 보고 알게 된 것 */
+export type Seen = Pick<Ride, "depart" | "arrive" | "towards">;
+
+/** 처음 타는 차가 실제로 언제 오고 언제 내려 주는지 알 때의 길. 내린 뒤부터 다시 찾는다. */
+export function retime(network: Network, { leave, legs }: Journey, home: Point, seen: Seen): Journey | null {
   const first = legs.findIndex((leg) => leg.mode === "ride");
   const ride = legs[first] as Ride;
-  const arrive = comesAt + (ride.arrive - ride.depart - (ride.wait ?? 0));
-  const onward = findOnward(network, ride.stops.at(-1)!, home, arrive);
+  const onward = findOnward(network, ride.stops.at(-1)!, home, seen.arrive);
   if (!onward) return null;
   const rest = toJourney(network, onward);
-  const seen: Ride = { ...ride, depart: comesAt, arrive, wait: undefined };
-  return { leave, arrive: rest.arrive, legs: [...legs.slice(0, first), seen, ...rest.legs] };
+  return { leave, arrive: rest.arrive, legs: [...legs.slice(0, first), { ...ride, ...seen, wait: undefined }, ...rest.legs] };
 }
 
 /** time에 stop에서 내려 집까지 이어 가는 길 */
@@ -220,20 +224,27 @@ export function delay({ leave, arrive, legs }: Journey, seconds: number): Journe
     arrive: arrive + seconds,
     legs: legs.map((leg) => {
       if (leg.mode === "walk") return leg;
-      const { depart, arrive, opensAt } = leg;
-      return { ...leg, depart: depart + seconds, arrive: arrive + seconds, opensAt: opensAt + seconds };
+      const { depart, arrive, opensAt, trains } = leg;
+      return {
+        ...leg,
+        depart: depart + seconds,
+        arrive: arrive + seconds,
+        opensAt: opensAt + seconds,
+        trains: trains.map((train) => delayTrain(train, seconds))
+      };
     })
   };
 }
 
 export function toJourney(network: Network, { leave, steps }: Route): Journey {
-  const legs = steps.map((step) => (step.mode === "walk" ? step : toRide(network, step)));
+  const first = steps.find((step) => step.mode === "board");
+  const legs = steps.map((step) => (step.mode === "walk" ? step : toRide(network, step, step === first)));
   // 막차가 늦는 것은 갈아탈 수 있는지 볼 때만 센다. 보여 주는 시각은 시각표 그대로다.
   const arrive = legs.reduce((time, leg) => (leg.mode === "walk" ? time + leg.seconds : leg.arrive), leave);
   return { leave, arrive, legs };
 }
 
-function toRide(network: Network, { pattern, trip, boardAt, alightAt }: Boarding): Ride {
+function toRide(network: Network, { pattern, trip, boardAt, alightAt }: Boarding, isFirst: boolean): Ride {
   const { patterns } = network;
   const line = network.lines[patterns.line[pattern]];
   const stops = patterns.stops.subarray(patterns.start[pattern], patterns.start[pattern + 1]);
@@ -252,7 +263,8 @@ function toRide(network: Network, { pattern, trip, boardAt, alightAt }: Boarding
     isLast: depart === last,
     wait: knowsTime ? undefined : patterns.every[pattern],
     estimated: patterns.estimated[pattern] === 1,
-    approach: approachTo(network, pattern, boardAt)
+    approach: approachTo(network, pattern, boardAt),
+    trains: isFirst && line.kind === "지하철" ? trainsAround(network, line, stops[boardAt], stops[alightAt], depart) : []
   };
 }
 

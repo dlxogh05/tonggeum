@@ -49,6 +49,9 @@ export interface Patterns {
   /** times에서 이 묶음의 첫차가 시작하는 자리. 차는 떠나는 순서대로 놓여 있다. */
   timesAt: Int32Array;
   times: Int32Array;
+  /** 열차번호. 이 묶음의 첫차는 numbers[numbersAt[p]]이다. */
+  numbersAt: Int32Array;
+  numbers: Int32Array;
 
   /** 배차간격만 아는 묶음이 첫 정류장을 떠나는 첫차·막차 시각과 간격 */
   first: Int32Array;
@@ -133,6 +136,7 @@ function readPatterns({ lines, timetables, frequencies }: TimetableFile): Patter
   const count = timetables.length + frequencies.length;
   const visitCount = [...timetables, ...frequencies].reduce((sum, { stops }) => sum + stops.length, 0);
   const callCount = timetables.reduce((sum, { stops, trips }) => sum + stops.length * trips.length, 0);
+  const tripCount = timetables.reduce((sum, { trips }) => sum + trips.length, 0);
   const patterns: Patterns = {
     count,
     line: new Uint16Array(count),
@@ -143,6 +147,8 @@ function readPatterns({ lines, timetables, frequencies }: TimetableFile): Patter
     trips: new Int32Array(count),
     timesAt: new Int32Array(count),
     times: new Int32Array(callCount),
+    numbersAt: new Int32Array(count),
+    numbers: new Int32Array(tripCount),
     first: new Int32Array(count),
     last: new Int32Array(count),
     every: new Int32Array(count),
@@ -160,9 +166,13 @@ function readPatterns({ lines, timetables, frequencies }: TimetableFile): Patter
   });
 
   let call = 0;
-  timetables.forEach(({ trips }, p) => {
+  let train = 0;
+  timetables.forEach(({ trips, numbers }, p) => {
     patterns.trips[p] = trips.length;
     patterns.timesAt[p] = call;
+    patterns.numbersAt[p] = train;
+    fillFromDeltas(patterns.numbers, train, numbers);
+    train += numbers.length;
     for (const trip of trips) {
       fillFromDeltas(patterns.times, call, trip, 60);
       call += trip.length;

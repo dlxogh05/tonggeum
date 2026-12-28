@@ -34,13 +34,13 @@ export function toLabels({ districts, suburbs, neighborhoods }: PlacesFile, area
 }
 
 /** 타러 가는 노선의 차들을 지도에 놓는다. 탈 차를 모르면 가장 가까이 온 차를 앞세운다. */
-export function toFleet(stops: Stops, { ride: { line, approach }, vehicles, mine }: Live): Fleet | null {
+export function toFleet(stops: Stops, { ride: { line, stops: [here] }, vehicles, mine }: Live): Fleet | null {
   const shown = mine ?? vehicles[0];
   if (!shown) return null;
   return {
     label: lineLabel(line),
     ...lineColors(line),
-    path: approach.slice(-Math.max(shown.stopsAway, 1)).map(({ stop }) => pointOf(stops, stop)),
+    path: [...shown.ahead.slice(0, -1), here].map((stop) => pointOf(stops, stop)),
     vehicles: [shown, ...vehicles.filter((vehicle) => vehicle !== shown)]
   };
 }

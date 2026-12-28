@@ -60,7 +60,8 @@ export function encodeDay(schedule: Schedule, day: DayType, indexOf: Map<string,
     timetables: schedule.trains.filter(runsToday).map((pattern) => ({
       line: toLine(pattern),
       stops: toStops(pattern.stops),
-      trips: pattern.trips.map(toDeltas)
+      trips: pattern.trips.map(toDeltas),
+      numbers: toDeltas(pattern.numbers)
     })),
     frequencies: schedule.frequencies.filter(runsToday).map((pattern) => ({
       line: toLine(pattern),

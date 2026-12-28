@@ -1,7 +1,9 @@
-import type { Journey, Ride } from "../engine/journey.ts";
+import type { Journey, Ride, Seen } from "../engine/journey.ts";
+import type { Train } from "../engine/trains.ts";
 import { toPlane, type Point } from "../network/geo.ts";
 import { pointOf, type Stops } from "../network/network.ts";
-import type { LiveBuses, LiveTrains } from "./live.ts";
+import type { LiveBuses, LiveTrain, LiveTrains } from "./live.ts";
+import { isSameStation, liveNameOf } from "./stations.ts";
 
 /** 처음 탈 차가 지금 어디쯤 있는지 */
 export interface Live {
@@ -21,17 +23,21 @@ export interface Approaching {
   id: string;
   /** 지금 있는 곳 */
   place: Point;
-  /** 타는 곳까지 남은 정류장. 들어오는 중이면 0 */
-  stopsAway: number;
+  /** 여기부터 타는 곳까지 남은 정류장. 들어오는 중이면 비어 있다. */
+  ahead: number[];
   /** 타는 곳에 닿는 시각(초). 아직 모르면 null */
   arrival: number | null;
+  /** 타고서 내리는 곳까지 걸리는 시간(초) */
+  rideTime: number;
+  /** 행선지. 정류장 번호 */
+  towards: number;
   isLast: boolean;
 }
 
 /** 실시간 도착을 알려 주는 지하철 노선 */
 const LIVE_SUBWAYS = new Set([
   ...Array.from({ length: 9 }, (_, i) => `${i + 1}호선`),
-  ...["경의중앙선", "공항철도", "경춘선", "수인분당선", "신분당선", "경강선", "우이신설선", "서해선"]
+  ...["경의중앙선", "공항철도", "경춘선", "수인분당선", "신분당선", "경강선", "우이신설선", "서해선", "신림선"]
 ]);
 
 export const firstRide = ({ legs }: Journey) => legs.find((leg) => leg.mode === "ride");
@@ -40,7 +46,7 @@ export const firstRide = ({ legs }: Journey) => legs.find((leg) => leg.mode === 
 export function liveQuery({ line, approach }: Ride, { names }: Stops): string | null {
   const { stop, order } = approach.at(-1)!;
   if (line.route) return `route=${line.route}&stop=${order}`;
-  return LIVE_SUBWAYS.has(line.name) ? `station=${encodeURIComponent(stationKey(names[stop]))}` : null;
+  return LIVE_SUBWAYS.has(line.name) ? `station=${encodeURIComponent(liveNameOf(line.name, names[stop]))}` : null;
 }
 
 /** 타는 곳에 이만큼 늦게 닿아도 탈 수 있다고 본다. 차가 서 있는 시간이다. */
@@ -53,6 +59,13 @@ const OPENING = 30 * 60;
 /** readyAt에 타는 곳에 닿으면 탈 수 있는지. 언제 올지 모르는 차는 못 탄다고 본다. */
 export const canCatch = ({ arrival }: Approaching, readyAt: number) => arrival !== null && arrival + DWELL >= readyAt;
 
+/** 언제 오는지 아는 차를 탔을 때 */
+export const boarded = ({ arrival, rideTime, towards }: Approaching): Seen => ({
+  depart: arrival!,
+  arrive: arrival! + rideTime,
+  towards
+});
+
 /** at에 받은 답에서 journey의 첫 차를 찾는다. canLeaveEarlier면 journey.leave는 마감이라 더 일찍 나서도 된다. */
 export function look(
   { leave, legs }: Journey,
@@ -63,12 +76,16 @@ export function look(
 ): Live {
   const ride = legs.find((leg) => leg.mode === "ride")!;
   const walk = legs[0].mode === "walk" ? legs[0].seconds : 0;
-  const vehicles = approachingOf(ride, stops, answer, at);
+  const vehicles = "buses" in answer ? placeBuses(ride, stops, answer, at) : placeTrains(ride, stops, answer, at);
   const isMyLast = ({ isLast, arrival }: Approaching) =>
     isLast && arrival !== null && arrival > ride.depart - FAR_EARLY;
 
+  // 뒤에 오는 급행이 먼저 내려 주기도 한다.
+  const [soonest] = vehicles
+    .filter((vehicle) => canCatch(vehicle, Math.max(leave, at) + walk))
+    .sort((a, b) => boarded(a).arrive - boarded(b).arrive);
   const mine =
-    vehicles.find((vehicle) => canCatch(vehicle, Math.max(leave, at) + walk)) ??
+    soonest ??
     // 막차가 예정보다 일찍 오면 그 차에 맞춰 먼저 나선다.
     vehicles.find((vehicle) => canLeaveEarlier && isMyLast(vehicle) && canCatch(vehicle, at + walk)) ??
     null;
@@ -86,44 +103,86 @@ export function lastCallOf({ mine, walk }: Live, leave: number, now: number): nu
   return Math.max(now > leave ? until : Math.min(until, leave), now);
 }
 
-/** 답에서 타러 갈 수 있는 차만 골라 가까운 순서로 놓는다. */
-function approachingOf(ride: Ride, stops: Stops, answer: LiveBuses | LiveTrains, at: number): Approaching[] {
-  const { approach } = ride;
-  const here = approach.length - 1;
-  const found = "buses" in answer ? placeBuses(ride, answer) : placeTrains(ride, stops, answer);
-  return found
-    .filter(({ position }) => position >= 0 && position <= here)
-    .map(({ position, vehicle, spot }) => ({
-      id: vehicle.id,
-      place: spot ?? pointOf(stops, approach[position].stop),
-      stopsAway: here - position,
-      arrival: vehicle.seconds === null ? null : at + vehicle.seconds,
-      isLast: vehicle.isLast
+/** 타는 곳으로 오는 버스를 가까운 순서로 놓는다. 서지 않고 지나가는 지점에 있으면 바로 앞 정류장으로 친다. */
+function placeBuses(ride: Ride, stops: Stops, { buses }: LiveBuses, at: number): Approaching[] {
+  const { approach, towards, depart, arrive, wait = 0 } = ride;
+  return buses
+    .map((bus) => ({ bus, position: approach.findLastIndex(({ order }) => order <= bus.order) }))
+    .filter(({ position }) => position >= 0)
+    .map(({ bus, position }) => ({
+      id: bus.id,
+      place: bus.lat && bus.lon ? toPlane({ lat: bus.lat, lon: bus.lon }) : pointOf(stops, approach[position].stop),
+      ahead: approach.slice(position + 1).map(({ stop }) => stop),
+      arrival: bus.seconds === null ? null : at + bus.seconds,
+      rideTime: arrive - depart - wait,
+      towards,
+      isLast: bus.isLast
     }))
-    .sort((a, b) => a.stopsAway - b.stopsAway || (a.arrival ?? Infinity) - (b.arrival ?? Infinity));
+    .sort((a, b) => a.ahead.length - b.ahead.length || (a.arrival ?? Infinity) - (b.arrival ?? Infinity));
 }
 
-/** position은 차가 approach에서 어디까지 왔는지다. 서지 않고 지나가는 지점에 있으면 바로 앞 정류장으로 친다. */
-function placeBuses({ approach }: Ride, { buses }: LiveBuses) {
-  return buses.map((bus) => ({
-    vehicle: bus,
-    position: approach.findLastIndex(({ order }) => order <= bus.order),
-    spot: bus.lat && bus.lon ? toPlane({ lat: bus.lat, lon: bus.lon }) : null
-  }));
-}
+/** 위치를 이만큼 새로 알려 오지 않은 열차는 어디 있는지 모른다고 본다. */
+const STALE = 10 * 60;
+/** 타는 곳에 닿은 지 이만큼 지난 열차는 떠났다고 본다. */
+const GONE = 60;
 
-function placeTrains({ line, approach, stops: ahead }: Ride, { names }: Stops, { trains }: LiveTrains) {
-  const [next, ...rest] = ahead.slice(1).map((stop) => stationKey(names[stop]));
-  const passed = approach.map(({ stop }) => stationKey(names[stop]));
-  /** 내릴 역까지 가지 않고 끝나는 열차 */
-  const endsEarly = (terminal: string) => [next, ...rest].slice(0, -1).includes(terminal);
+/** 타는 곳에 와서 내리는 곳까지 가는 열차를 먼저 오는 순서로 놓는다. */
+function placeTrains({ line, stops: route, trains: scheduled }: Ride, stops: Stops, { trains }: LiveTrains, at: number) {
+  const isAt = (stop: number, seen: string) => isSameStation(line.name, stops.names[stop], seen);
+  const positionOf = (train: LiveTrain, { approach }: Train) => approach.findIndex(({ stop }) => isAt(stop, train.at));
+  /** 시각표에 없는 번호면 행선지가 같고 지금쯤 거기를 지날 열차로 본다. 급행이면 타는 곳에 서는지 모르니 뺀다. */
+  const findRun = (train: LiveTrain) => {
+    const own = scheduled.find(({ number }) => number === train.number);
+    if (own || train.isExpress || !isAt(route[1], train.towards)) return own;
+    const [nearest] = scheduled
+      .filter(({ terminal }) => isAt(terminal, train.terminal))
+      .map((run) => ({ run, position: positionOf(train, run) }))
+      .filter(({ position }) => position >= 0)
+      .sort((a, b) => driftOf(a.run, a.position, at) - driftOf(b.run, b.position, at));
+    return nearest?.run;
+  };
+
   return trains
-    .filter(
-      (train) =>
-        train.line === line.name && stationKey(train.towards) === next && !endsEarly(stationKey(train.terminal))
-    )
-    .map((train) => ({ vehicle: train, position: passed.lastIndexOf(stationKey(train.at)), spot: null }));
+    .filter((train) => train.line === line.name)
+    .flatMap((train): Approaching | [] => {
+      const run = findRun(train);
+      if (!run) return [];
+      // 지나는 역에 없으면 아직 기점으로 가는 중이다.
+      const position = Math.max(positionOf(train, run), 0);
+      const isWaiting = at < run.approach[0].time;
+      if (!isWaiting && train.ago !== null && train.ago > STALE) return [];
+      const due = run.approach.at(-1)!.time;
+      // 시각표보다 먼저 떠나는 열차는 없다.
+      const arrival = Math.max(comesAt(run, position, train.ago, at), due);
+      if (arrival < at - GONE) return [];
+      return {
+        id: train.id,
+        place: pointOf(stops, run.approach[position].stop),
+        ahead: run.approach.slice(position + 1).map(({ stop }) => stop),
+        arrival,
+        rideTime: run.arrive - due,
+        towards: run.terminal,
+        isLast: run.isLast
+      };
+    })
+    .sort((a, b) => a.arrival! - b.arrival!);
 }
 
-/** "천호(풍납토성)"과 "천호역"처럼 달리 적힌 같은 역 */
-const stationKey = (name: string) => name.replace(/\(.*\)|[\s.]|역$/g, "");
+/** 열차가 position에 닿아 다음 역에 닿기 전이라면 시각표와 얼마나 어긋나 있는지 */
+function driftOf({ approach }: Train, position: number, now: number): number {
+  const { time } = approach[position];
+  return Math.max(time - now, now - (approach[position + 1]?.time ?? time), 0);
+}
+
+/** 늦은 열차는 역에 서 있는 시간을 줄여 조금씩 따라잡는다. 근거는 docs/data.md에 있다. */
+const CATCH_UP = 0.85;
+
+/**
+ * ago초 전에 position에 있던 열차가 타는 곳에 닿는 시각.
+ * 다음 역에 닿았다는 소식이 아직 없으니, 지금 막 다음 역에 닿은 것보다 이를 수는 없다.
+ */
+function comesAt({ approach }: Train, position: number, ago: number | null, now: number): number {
+  if (position === approach.length - 1) return now - (ago ?? 0);
+  const left = (from: number) => (approach.at(-1)!.time - approach[from].time) * CATCH_UP;
+  return Math.max(ago === null ? 0 : now - ago + left(position), now + left(position + 1));
+}

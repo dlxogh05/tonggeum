@@ -14,7 +14,7 @@ export interface TrainRow {
 }
 
 export interface Train {
-  number: string;
+  number: number;
   /** 원본에 적힌 요일 구분 */
   day: string;
   stations: string[];
@@ -46,7 +46,13 @@ export function readTrains(rows: readonly TrainRow[]): Train[] {
     const calls = group.filter((row, i) => i === 0 || i === group.length - 1 || !isPassed(row)).flatMap(readCalls);
     const times = settleTimes(calls);
     if (!times) return [];
-    return { number: group[0].열차번호, day: group[0].요일구분, stations: calls.map((call) => call.station), times };
+    return {
+      // 운영사가 앞에 붙인 글자는 뺀다(K1005). 실시간 정보에는 숫자만 나온다.
+      number: Number(group[0].열차번호.replace(/\D/g, "")),
+      day: group[0].요일구분,
+      stations: calls.map((call) => call.station),
+      times
+    };
   });
 }
 
