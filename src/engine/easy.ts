@@ -2,9 +2,9 @@ import type { Point } from "../network/geo.ts";
 import { walkSeconds, type Network } from "../network/network.ts";
 import { MAX_RIDES, PLACE_WALK_METERS, type Curfews } from "./curfew.ts";
 import { explore, unreached, walkOut, type Step } from "./explore.ts";
-import { arriveAfter, homeWalks, postpone, type Route } from "./journey.ts";
+import { homeWalks, postpone, replay, type Route } from "./journey.ts";
 import { arrival, latestTrip, NO_TRIP, readyTime } from "./trips.ts";
-import { patternsThrough } from "./visits.ts";
+import { StopList, Sweep } from "./visits.ts";
 
 /*
  * 길이 얼마나 힘든지는 걷는 시간(초)으로 잰다. 차를 한 번 타는 것은 5분 걷는 만큼 힘들고,
@@ -31,10 +31,11 @@ interface Rest {
 }
 
 /** 막차 길 latest보다 조금 일찍 나서는 대신 덜 걷고 덜 갈아타는 길 */
-export function findEasyRoute(network: Network, { home, deadline }: Curfews, place: Point, latest: Route): Route {
-  const unhurried = postpone(network, latest, deadline, SPARE) ?? latest;
+export function findEasyRoute(network: Network, curfews: Curfews, place: Point, latest: Route): Route {
+  const spared = postpone(network, latest, curfews.deadline, SPARE);
+  const unhurried = spared && spared.leave >= latest.leave - MAX_HEAD_START ? spared : latest;
   const limit = tollOf(unhurried, latest.leave) - EASE_WORTH;
-  return findLightest(network, home, deadline, place, latest.leave, limit) ?? unhurried;
+  return findLightest(network, curfews, place, latest.leave, limit) ?? unhurried;
 }
 
 /** 막차가 latest에 떠날 때, 이 길이 얼마나 힘든지 */
@@ -47,13 +48,12 @@ export function tollOf({ leave, arrive, steps }: Route, latest: number): number 
 const leaveToll = (leave: number, latest: number) => (latest - 2 * leave) * TIME_TOLL;
 
 /**
- * 집에서 거꾸로 훑어 limit보다 덜 힘든 길 가운데 가장 덜 힘든 길을 찾는다.
+ * 집에서 거꾸로 훑어 limit보다 덜 힘든 길 가운데 가장 덜 힘든 길을 찾는다. 갈아탈 차마다 가장 늦은 것을 탄다고 본다.
  * curfew.ts는 정류장마다 가장 늦은 시각 하나만 남기지만, 여기서는 더 일찍 떠나도 덜 힘들면 함께 들고 간다.
  */
 function findLightest(
   network: Network,
-  home: Point,
-  deadline: number,
+  curfews: Curfews,
   place: Point,
   latest: number,
   limit: number
@@ -62,33 +62,35 @@ function findLightest(
   const placeWalk = new Map(
     network.grid.within(place, PLACE_WALK_METERS).map((stop) => [stop, walkSeconds(network, place, stop)])
   );
-  const soonest = soonestArrivals(network, place, latest - MAX_HEAD_START, deadline);
+  const soonest = soonestArrivals(network, curfews, place, latest - MAX_HEAD_START);
   let lightest: Rest | null = null;
   const isHopeless = (stop: number, { by, toll }: Rest) =>
     by < soonest[stop] || toll + leaveToll(Math.min(by, latest), latest) >= limit;
 
   const boardings = new Pareto();
   const alightings = new Pareto();
-  let ahead = new Map(
-    [...homeWalks(network, home)].map(([stop, seconds]): [number, Rest[]] => [
-      stop,
-      [{ by: deadline - seconds, toll: seconds, step: { mode: "walk", seconds }, next: null }]
-    ])
-  );
-  for (let rides = 1; rides <= MAX_RIDES && ahead.size > 0; rides++) {
-    const boarded = new Map<number, Rest[]>();
-    for (const [pattern, lastPosition] of patternsThrough(network, ahead.keys(), Math.max)) {
+  const ahead = new Rests(network.count);
+  for (const [stop, seconds] of homeWalks(network, curfews.home)) {
+    ahead.add(stop, { by: curfews.deadline - seconds, toll: seconds, step: { mode: "walk", seconds }, next: null });
+  }
+  const boarded = new Rests(network.count);
+  const sweep = new Sweep(network);
+  for (let rides = 1; rides <= MAX_RIDES; rides++) {
+    boarded.clear();
+    sweep.gather(ahead.stops, Math.max);
+    for (let i = 0; i < sweep.count; i++) {
+      const pattern = sweep.patterns[i];
       const start = patterns.start[pattern];
       let onboard: { trip: number; toll: number; alightAt: number; next: Rest }[] = [];
-      for (let position = lastPosition; position >= 0; position--) {
+      for (let position = sweep.take(pattern); position >= 0; position--) {
         const stop = patterns.stops[start + position];
         for (const { trip, toll, alightAt, next } of onboard) {
           const by = readyTime(patterns, pattern, trip, position) - SPARE;
           const step: Step = { mode: "board", pattern, trip, boardAt: position, alightAt };
           const rest = { by, toll, step, next };
-          if (!isHopeless(stop, rest) && boardings.add(stop, rest)) append(boarded, stop, rest);
+          if (!isHopeless(stop, rest) && boardings.add(stop, rest)) boarded.add(stop, rest);
         }
-        for (const next of ahead.get(stop) ?? []) {
+        for (const next of ahead.at(stop)) {
           const trip = latestTrip(patterns, pattern, position, next.by);
           if (trip === NO_TRIP) continue;
           const arriveHome = next.next ? 0 : arrival(patterns, pattern, trip, position) + next.toll;
@@ -100,12 +102,13 @@ function findLightest(
       }
     }
 
-    ahead = new Map();
+    ahead.clear();
     const reach = (stop: number, rest: Rest) => {
-      if (!isHopeless(stop, rest) && alightings.add(stop, rest)) append(ahead, stop, rest);
+      if (!isHopeless(stop, rest) && alightings.add(stop, rest)) ahead.add(stop, rest);
     };
-    for (const [stop, rests] of boarded) {
-      for (const rest of rests) {
+    for (let i = 0; i < boarded.stops.count; i++) {
+      const stop = boarded.stops.stops[i];
+      for (const rest of boarded.at(stop)) {
         const seconds = placeWalk.get(stop);
         if (seconds !== undefined) {
           const whole = walkInto(rest, seconds);
@@ -126,7 +129,7 @@ function findLightest(
 
   const steps: Step[] = [];
   for (let at: Rest | null = lightest; at; at = at.next) steps.push(at.step);
-  return { leave: lightest.by, arrive: arriveAfter(network, lightest.by, steps), steps };
+  return replay(network, lightest.by, steps);
 }
 
 const walkInto = (next: Rest, seconds: number): Rest => ({
@@ -136,10 +139,16 @@ const walkInto = (next: Rest, seconds: number): Rest => ({
   next
 });
 
-/** leave에 place를 나서면 정류장마다 아무리 빨라도 언제 닿는지 */
-function soonestArrivals(network: Network, place: Point, leave: number, until: number): Int32Array {
+/** leave에 place를 나서면 정류장마다 아무리 빨라도 언제 닿는지. 거기서 집에 갈 수 없으면 비워 둔다. */
+function soonestArrivals(
+  network: Network,
+  { deadline, latest }: Curfews,
+  place: Point,
+  leave: number
+): Int32Array {
   const soonest = unreached(network);
-  const rounds = explore(network, walkOut(network, place, leave), MAX_RIDES - 1, () => until, soonest);
+  const reach = { maxRides: MAX_RIDES - 1, until: () => deadline, latest, soonest };
+  const rounds = explore(network, walkOut(network, place, leave), reach);
   while (!rounds.next().done);
   return soonest;
 }
@@ -156,8 +165,34 @@ class Pareto {
   }
 }
 
-function append(lists: Map<number, Rest[]>, stop: number, rest: Rest): void {
-  const list = lists.get(stop);
-  if (list) list.push(rest);
-  else lists.set(stop, [rest]);
+const NONE: readonly Rest[] = [];
+
+/** 정류장마다 남은 길 여럿 */
+class Rests {
+  readonly stops: StopList;
+  private readonly lists: (Rest[] | null)[];
+
+  constructor(size: number) {
+    this.stops = new StopList(size);
+    this.lists = new Array<Rest[] | null>(size).fill(null);
+  }
+
+  at(stop: number): readonly Rest[] {
+    return this.lists[stop] ?? NONE;
+  }
+
+  add(stop: number, rest: Rest): void {
+    const list = this.lists[stop];
+    if (list) {
+      list.push(rest);
+      return;
+    }
+    this.lists[stop] = [rest];
+    this.stops.add(stop);
+  }
+
+  clear(): void {
+    for (let i = 0; i < this.stops.count; i++) this.lists[this.stops.stops[i]] = null;
+    this.stops.clear();
+  }
 }

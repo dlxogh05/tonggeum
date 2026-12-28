@@ -1,10 +1,18 @@
 import type { Line } from "../network/format.ts";
 import { distance, type Point } from "../network/geo.ts";
 import { walkSeconds, type Network } from "../network/network.ts";
-import { curfewsAt, HOME_WALK_METERS, isWorthwhile, NEVER, TRANSFER_WORTH, type Curfews } from "./curfew.ts";
+import {
+  curfewsAt,
+  HOME_WALK_METERS,
+  isWorthwhile,
+  MAX_RIDES,
+  NEVER,
+  TRANSFER_WORTH,
+  type Curfews
+} from "./curfew.ts";
 import { explore, stepsTo, walkOut, type Arrival, type Boarding, type Step, type Walk } from "./explore.ts";
-import { arrival, departure, isExact, lastTrip, latestTrip, NO_TRIP, readyTime } from "./trips.ts";
-import { servicesOf } from "./visits.ts";
+import { arrival, departure, isExact, lastTrip, latestTrip, nextTrip, NO_TRIP, readyTime } from "./trips.ts";
+import { servicesOf, type Service } from "./visits.ts";
 
 /** 집까지 가는 길. 화면에는 toJourney로 풀어서 보인다. */
 export interface Route {
@@ -55,10 +63,18 @@ export function findLastRoutes(network: Network, curfews: Curfews, place: Point)
   curfewsAt(network, curfews, place).forEach((leave, rides) => {
     if (!isWorthwhile(leave, latest)) return;
     latest = leave;
-    const route = findRoute(network, place, curfews.home, leave, rides);
+    const route = findRoute(network, place, curfews.home, leave, { maxRides: rides, curfews });
     if (route) routes.unshift(route);
   });
   return routes;
+}
+
+interface Limits {
+  maxRides?: number;
+  /** 있으면 여기서 셈한 마감까지 닿는 길만 찾는다. 집에 갈 수 없는 정류장은 건너뛰어서 훨씬 빠르다. */
+  curfews?: Curfews;
+  /** 처음 탈 만한 정류장에 닿는 시각. 없으면 걸어간다. */
+  start?: Map<number, Arrival>;
 }
 
 /** leave에 place를 나서서 집에 가장 일찍 닿는 길 */
@@ -67,22 +83,25 @@ export function findRoute(
   place: Point,
   home: Point,
   leave: number,
-  maxRides: number,
-  start = walkOut(network, place, leave)
+  { maxRides = MAX_RIDES, curfews, start = walkOut(network, place, leave) }: Limits = {}
 ): Route | null {
+  const by = curfews?.deadline ?? Infinity;
   let atHome: Arrival | undefined;
   if (distance(place, home) <= HOME_WALK_METERS) {
     const seconds = walkSeconds(network, place, home);
-    atHome = { time: leave + seconds, step: { mode: "walk", seconds } };
+    if (leave + seconds <= by) atHome = { time: leave + seconds, step: { mode: "walk", seconds } };
   }
 
   const homeWalk = homeWalks(network, home);
-  for (const alighted of explore(network, start, maxRides, () => atHome?.time ?? Infinity)) {
+  const reach = { maxRides, until: () => atHome?.time ?? by, latest: curfews?.latest };
+  for (const alighted of explore(network, start, reach)) {
     let soonest: Arrival | undefined;
     for (const [stop, previous] of alighted) {
       const seconds = homeWalk.get(stop);
-      if (seconds !== undefined && (!soonest || previous.time + seconds < soonest.time)) {
-        soonest = { time: previous.time + seconds, previous, step: { mode: "walk", seconds } };
+      if (seconds === undefined) continue;
+      const time = previous.time + seconds;
+      if (time <= by && (!soonest || time < soonest.time)) {
+        soonest = { time, previous, step: { mode: "walk", seconds } };
       }
     }
     if (soonest && (!atHome || soonest.time <= atHome.time - TRANSFER_WORTH)) atHome = soonest;
@@ -100,45 +119,62 @@ export function homeWalks(network: Network, home: Point): Map<number, number> {
  * 차마다 spare초씩 더 먼저 나가 있는다.
  */
 export function postpone(network: Network, { steps }: Route, arriveBy: number, spare = 0): Route | null {
-  const later: Step[] = [];
   let by = arriveBy;
   for (const step of [...steps].reverse()) {
     if (step.mode === "walk") {
-      later.unshift(step);
       by -= step.seconds;
       continue;
     }
-    const boarding = latestBoarding(network, step, by);
-    if (!boarding) return null;
-    later.unshift(boarding);
-    by = readyTime(network.patterns, boarding.pattern, boarding.trip, boarding.boardAt) - spare;
+    const ready = latestReady(network, step, by);
+    if (ready === NEVER) return null;
+    by = ready - spare;
   }
-  return { leave: by, arrive: arriveAfter(network, by, later), steps: later };
+  return replay(network, by, steps);
 }
 
-function latestBoarding(network: Network, { pattern, boardAt, alightAt }: Boarding, by: number): Boarding | null {
-  const { patterns, lines } = network;
-  const [from, to] = [boardAt, alightAt].map((position) => patterns.stops[patterns.start[pattern] + position]);
-  let latest: Boarding | null = null;
-  let latestReady = NEVER;
-  for (const service of servicesOf(network, lines[patterns.line[pattern]], from, to)) {
-    const trip = latestTrip(patterns, service.pattern, service.alightAt, by);
-    if (trip === NO_TRIP) continue;
-    const ready = readyTime(patterns, service.pattern, trip, service.boardAt);
-    if (ready <= latestReady) continue;
-    latest = { mode: "board", trip, ...service };
-    latestReady = ready;
+/** by까지 내려 주는 같은 노선의 차를 타려면 언제까지 나와 있어야 하는지 */
+function latestReady(network: Network, boarding: Boarding, by: number): number {
+  const { patterns } = network;
+  let latest = NEVER;
+  for (const { pattern, boardAt, alightAt } of sameLine(network, boarding)) {
+    const trip = latestTrip(patterns, pattern, alightAt, by);
+    if (trip !== NO_TRIP) latest = Math.max(latest, readyTime(patterns, pattern, trip, boardAt));
   }
   return latest;
 }
 
-/** 걸음을 차례로 밟으면 늦어도 언제 닿는지 */
-export function arriveAfter({ patterns }: Network, leave: number, steps: readonly Step[]): number {
-  return steps.reduce(
-    (time, step) =>
-      step.mode === "walk" ? time + step.seconds : arrival(patterns, step.pattern, step.trip, step.alightAt),
-    leave
-  );
+/** leave에 나서서, 같은 곳에서 같은 노선을 먼저 오는 대로 탄다. 하나라도 끊겼으면 갈 수 없다. */
+export function replay(network: Network, leave: number, steps: readonly Step[]): Route | null {
+  const { patterns } = network;
+  const taken: Step[] = [];
+  let time = leave;
+  for (const step of steps) {
+    if (step.mode === "walk") {
+      time += step.seconds;
+      taken.push(step);
+      continue;
+    }
+    let soonest: Boarding | null = null;
+    let arrive = Infinity;
+    for (const service of sameLine(network, step)) {
+      const trip = nextTrip(patterns, service.pattern, service.boardAt, time);
+      if (trip === NO_TRIP) continue;
+      const there = arrival(patterns, service.pattern, trip, service.alightAt);
+      if (there >= arrive) continue;
+      soonest = { mode: "board", trip, ...service };
+      arrive = there;
+    }
+    if (!soonest) return null;
+    taken.push(soonest);
+    time = arrive;
+  }
+  return { leave, arrive: time, steps: taken };
+}
+
+function sameLine(network: Network, { pattern, boardAt, alightAt }: Boarding): Service[] {
+  const { patterns, lines } = network;
+  const [from, to] = [boardAt, alightAt].map((position) => patterns.stops[patterns.start[pattern] + position]);
+  return servicesOf(network, lines[patterns.line[pattern]], from, to);
 }
 
 export function toJourney(network: Network, { leave, steps }: Route): Journey {

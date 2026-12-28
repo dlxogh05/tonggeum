@@ -1,14 +1,16 @@
-import type { Point } from "../network/geo.ts";
+import { distance, type Point } from "../network/geo.ts";
 import { dashSeconds, walkMeters, walkSeconds, type Network } from "../network/network.ts";
-import { MAX_RIDES, NEVER, type Curfews } from "./curfew.ts";
+import { HOME_WALK_METERS, MAX_RIDES, NEVER, type Curfews } from "./curfew.ts";
 import { explore, setOut, stepsTo, walkOut, type Arrival } from "./explore.ts";
 import { findRoute, postpone, type Route } from "./journey.ts";
 
 /** 뛰어가 볼 만한 직선거리 */
-const DASH_METERS = 1200;
+const DASH_METERS = 1500;
 
 /** 첫 차까지 뛰어갈 때의 막차 길. pace는 1km를 몇 초에 뛰는지 */
 export function findDash(network: Network, curfews: Curfews, place: Point, pace: number): Route | null {
+  const { home } = curfews;
+  if (distance(place, home) <= HOME_WALK_METERS) return null;
   const stops = network.grid.within(place, DASH_METERS);
   const dash = (stop: number) =>
     Math.min(dashSeconds(network, place, stop, pace), walkSeconds(network, place, stop));
@@ -17,7 +19,7 @@ export function findDash(network: Network, curfews: Curfews, place: Point, pace:
     for (const stop of stops) if (boardBy[stop] !== NEVER) latest = Math.max(latest, boardBy[stop] - dash(stop));
   }
   if (latest === NEVER) return null;
-  return findRoute(network, place, curfews.home, latest, MAX_RIDES, setOut(stops, latest, dash));
+  return findRoute(network, place, home, latest, { curfews, start: setOut(stops, latest, dash) });
 }
 
 /** 집까지는 못 가도 갈 수 있는 데까지 간 길 */
@@ -39,7 +41,7 @@ export function findShortcut(network: Network, place: Point, home: Point, leave:
   let nearest: { stop: number; meters: number; at: Arrival } | null = null;
   let least = walkMeters(network, place, home) - SHORTCUT_WORTH;
   const until = () => leave + least / METERS_PER_SECOND;
-  for (const alighted of explore(network, walkOut(network, place, leave), MAX_RIDES, until)) {
+  for (const alighted of explore(network, walkOut(network, place, leave), { maxRides: MAX_RIDES, until })) {
     for (const [stop, at] of alighted) {
       const meters = walkMeters(network, stop, home);
       const cost = meters + (at.time - leave) * METERS_PER_SECOND;
@@ -55,6 +57,6 @@ export function findShortcut(network: Network, place: Point, home: Point, leave:
 
 /** from부터 기다려 집에 가장 일찍 닿는 첫차 길. 그 차를 탈 수 있는 한 늦게 나선다. */
 export function findFirstRoute(network: Network, place: Point, home: Point, from: number): Route | null {
-  const soonest = findRoute(network, place, home, from, MAX_RIDES);
+  const soonest = findRoute(network, place, home, from);
   return soonest && postpone(network, soonest, soonest.arrive);
 }

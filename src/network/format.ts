@@ -98,6 +98,12 @@ export function fromDeltas(deltas: readonly number[]): number[] {
   return deltas.map((delta) => (sum += delta));
 }
 
+/** fromDeltas와 같은 값에 scale을 곱해 target의 at 자리부터 바로 채운다. */
+export function fillFromDeltas(target: Int32Array, at: number, deltas: readonly number[], scale = 1): void {
+  let sum = 0;
+  for (let i = 0; i < deltas.length; i++) target[at + i] = (sum += deltas[i]) * scale;
+}
+
 /** 정류장마다의 공식 순번. 거의 하나씩 늘어나므로 처음 것과 건너뛴 것만 적는다. */
 export function packOrder(orders: readonly number[]): number[] {
   const known = new Set(orders);

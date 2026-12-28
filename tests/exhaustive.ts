@@ -1,4 +1,4 @@
-import { HOME_WALK_METERS, NEVER } from "../src/engine/curfew.ts";
+import { HOME_WALK_METERS, NEVER, PLACE_WALK_METERS } from "../src/engine/curfew.ts";
 import type { Point } from "../src/network/geo.ts";
 import { walkSeconds, type Network } from "../src/network/network.ts";
 
@@ -56,6 +56,59 @@ export function latestByBruteForce(network: Network, home: Point, deadline: numb
   };
 
   return Array.from({ length: network.count }, (_, stop) => leaveBy(stop, MAX_RIDES, true));
+}
+
+/**
+ * place에서 집까지 가는 모든 길 가운데 가장 덜 힘든 길의 힘든 정도. 갈아탈 차마다 가장 늦은 것을 타고, 3분씩 먼저 나가 있는다.
+ * 차 한 번은 5분 걷는 만큼 힘들고, 막차 길보다 일찍 나서는 시간과 길에서 보내는 시간은 걷기의 1/3로 친다.
+ */
+export function lightestByBruteForce(
+  network: Network,
+  home: Point,
+  deadline: number,
+  place: Point,
+  latest: number
+): number {
+  const { patterns, walks, grid } = network;
+  const nearPlace = new Set(grid.within(place, PLACE_WALK_METERS));
+  const routes = Array.from({ length: patterns.count }, (_, p) => [
+    ...patterns.stops.subarray(patterns.start[p], patterns.start[p + 1])
+  ]);
+  let lightest = Infinity;
+
+  /** stop에 by까지 가 있으면 되고, 그 뒤로 effort만큼 힘들여 arrive에 집에 닿는다. */
+  const follow = (stop: number, by: number, effort: number, arrive: number | null, rides: number): void => {
+    if (rides === 0 || by < latest - 3600) return;
+    routes.forEach((route, p) => {
+      const alight = route.indexOf(stop);
+      for (let board = 0; board < alight; board++) {
+        const [caught] = vehicles(network, p, board, alight, by)
+          .filter((vehicle) => vehicle.arrive <= by)
+          .sort((a, b) => b.ready - a.ready);
+        if (!caught) continue;
+        const boardStop = route[board];
+        const ready = caught.ready - 180;
+        const total = effort + 300;
+        const atHome = arrive ?? caught.arrive + effort;
+        if (nearPlace.has(boardStop)) {
+          const seconds = walkSeconds(network, place, boardStop);
+          const leave = ready - seconds;
+          if (leave >= latest - 3600) {
+            lightest = Math.min(lightest, total + seconds + (latest - leave + (atHome - leave)) / 3);
+          }
+        }
+        follow(boardStop, ready, total, atHome, rides - 1);
+        for (let w = walks.start[boardStop]; w < walks.start[boardStop + 1]; w++) {
+          follow(walks.to[w], ready - walks.seconds[w], total + walks.seconds[w], atHome, rides - 1);
+        }
+      }
+    });
+  };
+  for (const stop of grid.within(home, HOME_WALK_METERS)) {
+    const seconds = walkSeconds(network, stop, home);
+    follow(stop, deadline - seconds, seconds, null, MAX_RIDES);
+  }
+  return lightest;
 }
 
 /** 묶음의 모든 차. 배차간격만 알면 첫차와 막차, 그리고 한 간격을 다 기다려도 되는 가장 늦은 시각을 본다. */

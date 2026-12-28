@@ -28,13 +28,14 @@ describe("아무렇게나 만든 노선망 300개에서", () => {
       const network = createRandomNetwork(random);
       const home = randomPoint(random);
       const place = randomPoint(random);
-      curfewsAt(network, findCurfews(network, home, DEADLINE), place).forEach((_, rides, byRides) => {
+      const curfews = findCurfews(network, home, DEADLINE);
+      curfewsAt(network, curfews, place).forEach((_, rides, byRides) => {
         const leave = Math.max(...byRides.slice(0, rides + 1));
         if (leave === NEVER) return;
-        const last = findRoute(network, place, home, leave, rides);
-        const late = findRoute(network, place, home, leave + 1, rides);
+        const limits = { maxRides: rides, curfews };
+        const last = findRoute(network, place, home, leave, limits);
         expect(last?.arrive, `씨앗 ${seed}, ${rides}번 타기`).toBeLessThanOrEqual(DEADLINE);
-        expect(late?.arrive ?? Infinity, `씨앗 ${seed}, ${rides}번 타기`).toBeGreaterThan(DEADLINE);
+        expect(findRoute(network, place, home, leave + 1, limits), `씨앗 ${seed}, ${rides}번 타기`).toBeNull();
         checked++;
       });
     }
@@ -47,7 +48,7 @@ describe("아무렇게나 만든 노선망 300개에서", () => {
       const network = createRandomNetwork(random);
       const home = randomPoint(random);
       const place = randomPoint(random);
-      const route = findRoute(network, place, home, 22 * 3600, 5);
+      const route = findRoute(network, place, home, 22 * 3600);
       if (!route) continue;
       const journey = toJourney(network, route);
       let clock = journey.leave;

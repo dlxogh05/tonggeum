@@ -45,7 +45,7 @@ describe("정류장마다 시각 하나로 줄이기", () => {
       const leaveBy = Int32Array.from(times);
       return { boardBy: leaveBy, leaveBy };
     });
-    expect([...mergeCurfews({ home: { x: 0, y: 0 }, deadline: 1000, byRides: rounds })]).toEqual([500, 100, 400]);
+    expect([...mergeCurfews({ byRides: rounds })]).toEqual([500, 100, 400]);
   });
 });
 

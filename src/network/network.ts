@@ -1,6 +1,6 @@
 import {
   COORDINATE_SCALE,
-  fromDeltas,
+  fillFromDeltas,
   unpackOrder,
   type Line,
   type StopsFile,
@@ -107,12 +107,14 @@ export function buildNetwork(stopsFile: StopsFile, timetable: TimetableFile): Ne
 }
 
 export function readStops({ stationLines, names, district, districts, lat, lon }: StopsFile): Stops {
-  const lats = fromDeltas(lat);
-  const lons = fromDeltas(lon);
   const x = new Float32Array(names.length);
   const y = new Float32Array(names.length);
+  let north = 0;
+  let east = 0;
   for (let stop = 0; stop < names.length; stop++) {
-    const point = toPlane({ lat: lats[stop] / COORDINATE_SCALE, lon: lons[stop] / COORDINATE_SCALE });
+    north += lat[stop];
+    east += lon[stop];
+    const point = toPlane({ lat: north / COORDINATE_SCALE, lon: east / COORDINATE_SCALE });
     x[stop] = point.x;
     y[stop] = point.y;
   }
@@ -152,7 +154,7 @@ function readPatterns({ lines, timetables, frequencies }: TimetableFile): Patter
 
   [...timetables, ...frequencies].forEach(({ line, stops }, p) => {
     patterns.line[p] = line;
-    patterns.stops.set(fromDeltas(stops), patterns.start[p]);
+    fillFromDeltas(patterns.stops, patterns.start[p], stops);
     patterns.start[p + 1] = patterns.start[p] + stops.length;
     patterns.turn[p] = stops.length - 1;
   });
@@ -162,7 +164,8 @@ function readPatterns({ lines, timetables, frequencies }: TimetableFile): Patter
     patterns.trips[p] = trips.length;
     patterns.timesAt[p] = call;
     for (const trip of trips) {
-      for (const minute of fromDeltas(trip)) patterns.times[call++] = minute * 60;
+      fillFromDeltas(patterns.times, call, trip, 60);
+      call += trip.length;
     }
   });
 
@@ -176,11 +179,8 @@ function readPatterns({ lines, timetables, frequencies }: TimetableFile): Patter
     patterns.estimated[p] = estimated ? 1 : 0;
     if (turn) patterns.turn[p] = turn;
     if (order) patterns.order.set(unpackOrder(order, minutes.length), patterns.start[p]);
-    fromDeltas(minutes).forEach((minute, position) => {
-      const visit = patterns.start[p] + position;
-      patterns.boardAfter[visit] = minute * 60 * (estimated ? EARLIEST : 1);
-      patterns.alightAfter[visit] = minute * 60 * (estimated ? LATEST : 1);
-    });
+    fillFromDeltas(patterns.boardAfter, patterns.start[p], minutes, 60 * (estimated ? EARLIEST : 1));
+    fillFromDeltas(patterns.alightAfter, patterns.start[p], minutes, 60 * (estimated ? LATEST : 1));
   });
   return patterns;
 }
@@ -191,7 +191,7 @@ function indexVisits({ count, start, stops }: Patterns, stopCount: number): Visi
     pattern: new Int32Array(stops.length),
     position: new Int16Array(stops.length)
   };
-  for (const stop of stops) visits.start[stop + 1]++;
+  for (let i = 0; i < stops.length; i++) visits.start[stops[i] + 1]++;
   for (let stop = 0; stop < stopCount; stop++) visits.start[stop + 1] += visits.start[stop];
 
   const next = visits.start.slice();
@@ -206,25 +206,41 @@ function indexVisits({ count, start, stops }: Patterns, stopCount: number): Visi
 }
 
 function findTransfers(stops: Stops): Walks {
-  const start = new Int32Array(stops.count + 1);
-  const to: number[] = [];
-  const seconds: number[] = [];
-  for (let stop = 0; stop < stops.count; stop++) {
-    for (const other of stops.grid.within(pointOf(stops, stop), TRANSFER_METERS)) {
-      if (other === stop) continue;
-      to.push(other);
-      seconds.push(walkSeconds(stops, stop, other));
-    }
-    start[stop + 1] = to.length;
+  const { count, x, y, grid } = stops;
+  const start = new Int32Array(count + 1);
+  // 정류장마다 이웃이 열 곳쯤 된다. 모자라면 두 배로 늘린다.
+  let to = new Int32Array(count * 10);
+  let seconds = new Int32Array(count * 10);
+  let found = 0;
+  for (let stop = 0; stop < count; stop++) {
+    grid.forEachWithin(x[stop], y[stop], TRANSFER_METERS, (neighbor, meters) => {
+      if (neighbor === stop) return;
+      if (found === to.length) {
+        to = widen(to);
+        seconds = widen(seconds);
+      }
+      to[found] = neighbor;
+      seconds[found++] = strollSeconds(meters) + accessSeconds(stops, stop) + accessSeconds(stops, neighbor);
+    });
+    start[stop + 1] = found;
   }
-  return { start, to: Int32Array.from(to), seconds: Int32Array.from(seconds) };
+  return { start, to: to.slice(0, found), seconds: seconds.slice(0, found) };
+}
+
+function widen(numbers: Int32Array<ArrayBuffer>): Int32Array<ArrayBuffer> {
+  const wider = new Int32Array(Math.max(numbers.length * 2, 16));
+  wider.set(numbers);
+  return wider;
 }
 
 /** 걷는 시간. 정류장은 번호로 받고, 지하철역이면 승강장까지 오르내리는 시간을 더한다. */
 export function walkSeconds(stops: Stops, from: number | Point, to: number | Point): number {
-  const meters = distance(pointOf(stops, from), pointOf(stops, to));
-  return Math.round(meters * WALK_SECONDS_PER_METER) + accessSeconds(stops, from) + accessSeconds(stops, to);
+  const seconds = strollSeconds(distance(pointOf(stops, from), pointOf(stops, to)));
+  return seconds + accessSeconds(stops, from) + accessSeconds(stops, to);
 }
+
+/** 직선으로 meters만큼 떨어진 곳까지 걷는 시간 */
+const strollSeconds = (meters: number) => Math.round(meters * WALK_SECONDS_PER_METER);
 
 /** 실제로 걷게 될 거리 */
 export function walkMeters(stops: Stops, from: number | Point, to: number | Point): number {

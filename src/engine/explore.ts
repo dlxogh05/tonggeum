@@ -2,7 +2,7 @@ import type { Point } from "../network/geo.ts";
 import { walkSeconds, type Network } from "../network/network.ts";
 import { PLACE_WALK_METERS } from "./curfew.ts";
 import { arrival, nextTrip, NO_TRIP } from "./trips.ts";
-import { patternsThrough, type Service } from "./visits.ts";
+import { StopList, Sweep, type Service } from "./visits.ts";
 
 /** 정류장에 닿은 순간. previous를 따라가면 지나온 길이 된다. */
 export interface Arrival {
@@ -45,40 +45,60 @@ export function walkOut(network: Network, place: Point, leave: number): Map<numb
 /** 정류장마다 가장 이른 시각을 적을 표. 아직 닿지 못한 곳은 다른 어떤 시각보다 늦다. */
 export const unreached = ({ count }: Network) => new Int32Array(count).fill(0x7fffffff);
 
+export interface Reach {
+  maxRides: number;
+  /** 이보다 늦게 닿는 곳은 보지 않는다. */
+  until(): number;
+  /** 정류장마다 이보다 늦게 닿으면 쓸모없는 시각. 막차 시각을 넣으면 집에 갈 수 있는 곳만 본다. */
+  latest?: Int32Array;
+  /** 다 훑고 나면 정류장마다 가장 일찍 닿는 시각이 남는다. */
+  soonest?: Int32Array;
+}
+
 /**
  * start에서 차를 한 번, 두 번, … 타고 내리는 정류장. 차례마다 앞 차례보다 일찍 닿는 곳만 내놓는다.
- * curfew.ts와 반대로 시간 순서대로 훑고, until()보다 늦게 닿는 곳은 보지 않는다.
- * 다 훑고 나면 soonest에 정류장마다 가장 일찍 닿는 시각이 남는다.
+ * curfew.ts와 반대로 시간 순서대로 훑는다.
  */
 export function* explore(
   network: Network,
   start: Map<number, Arrival>,
-  maxRides: number,
-  until: () => number,
-  soonest = unreached(network)
+  { maxRides, until, latest, soonest = unreached(network) }: Reach
 ): Generator<Map<number, Arrival>> {
-  const { patterns, walks } = network;
+  const { patterns, walks, count } = network;
   const soonestAlighting = unreached(network);
-  let reached = start;
-  for (const [stop, { time }] of start) soonest[stop] = time;
+  /** 직전 바퀴에서 더 일찍 닿게 된 정류장과, 거기에 닿은 순간 */
+  const reached = new StopList(count);
+  const reachedAt = new Array<Arrival | null>(count).fill(null);
+  const isUseful = (stop: number, time: number) => !latest || time <= latest[stop];
+  const reach = (stop: number, arrival: Arrival) => {
+    if (arrival.time >= soonest[stop] || !isUseful(stop, arrival.time)) return;
+    if (!reachedAt[stop]) reached.add(stop);
+    reachedAt[stop] = arrival;
+    soonest[stop] = arrival.time;
+  };
+  start.forEach((arrival, stop) => reach(stop, arrival));
 
+  const sweep = new Sweep(network);
   for (let rides = 1; rides <= maxRides; rides++) {
     const alighted = new Map<number, Arrival>();
-    for (const [pattern, firstPosition] of patternsThrough(network, reached.keys(), Math.min)) {
+    sweep.gather(reached, Math.min);
+    for (let i = 0; i < sweep.count; i++) {
+      const pattern = sweep.patterns[i];
       const start = patterns.start[pattern];
+      const length = patterns.start[pattern + 1] - start;
       let trip = NO_TRIP;
       let boardAt = 0;
-      let previous: Arrival | undefined;
-      for (let position = firstPosition; position < patterns.start[pattern + 1] - start; position++) {
+      let previous: Arrival | null = null;
+      for (let position = sweep.take(pattern); position < length; position++) {
         const stop = patterns.stops[start + position];
         if (previous) {
           const time = arrival(patterns, pattern, trip, position);
-          if (time < soonestAlighting[stop] && time < until()) {
+          if (time < soonestAlighting[stop] && time < until() && isUseful(stop, time)) {
             soonestAlighting[stop] = time;
             alighted.set(stop, { time, previous, step: { mode: "board", pattern, trip, boardAt, alightAt: position } });
           }
         }
-        const here = reached.get(stop);
+        const here = reachedAt[stop];
         if (!here) continue;
         const next = nextTrip(patterns, pattern, position, here.time);
         if (next === NO_TRIP) continue;
@@ -93,17 +113,15 @@ export function* explore(
     if (alighted.size === 0) return;
     yield alighted;
 
-    reached = new Map();
-    const reach = (stop: number, arrival: Arrival) => {
-      if (arrival.time >= soonest[stop]) return;
-      soonest[stop] = arrival.time;
-      reached.set(stop, arrival);
-    };
+    for (let i = 0; i < reached.count; i++) reachedAt[reached.stops[i]] = null;
+    reached.clear();
     for (const [stop, previous] of alighted) {
       reach(stop, previous);
       for (let w = walks.start[stop]; w < walks.start[stop + 1]; w++) {
         const seconds = walks.seconds[w];
-        reach(walks.to[w], { time: previous.time + seconds, previous, step: { mode: "walk", seconds } });
+        const time = previous.time + seconds;
+        if (time >= soonest[walks.to[w]]) continue;
+        reach(walks.to[w], { time, previous, step: { mode: "walk", seconds } });
       }
     }
   }

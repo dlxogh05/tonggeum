@@ -1,15 +1,15 @@
 import { distance, type Point } from "../network/geo.ts";
 import { walkSeconds, type Network } from "../network/network.ts";
-import { latestTrip, NO_TRIP, readyTime } from "./trips.ts";
-import { patternsThrough } from "./visits.ts";
+import { lastTrip, latestTrip, NO_TRIP, readyTime } from "./trips.ts";
+import { StopList, Sweep } from "./visits.ts";
 
 /** 집에 갈 방법이 없는 곳의 시각. 다른 어떤 시각보다 이르다. */
 export const NEVER = -1;
 
-/** 집에서 걸어갈 만한 직선거리. 20분쯤 걸린다. */
-export const HOME_WALK_METERS = 1200;
-/** 있던 곳에서 차를 타러 걸어갈 만한 직선거리 */
-export const PLACE_WALK_METERS = 700;
+/** 집에서 걸어갈 만한 직선거리. 27분쯤 걸린다. */
+export const HOME_WALK_METERS = 1500;
+/** 있던 곳에서 차를 타러 걸어갈 만한 직선거리. 18분쯤 걸린다. */
+export const PLACE_WALK_METERS = 1000;
 
 /** 네 번까지 갈아탄다. 더 늘려도 결과가 거의 달라지지 않는다. */
 export const MAX_RIDES = 5;
@@ -24,6 +24,8 @@ export interface Curfews {
   deadline: number;
   /** i번째는 차를 i번 타는 방법이다. */
   byRides: Round[];
+  /** 몇 번을 타든 이보다 늦으면 집에 가지 못한다. */
+  latest: Int32Array;
 }
 
 /** 정류장마다의 시각. 덜 타고도 그만큼 늦게 떠날 수 있는 정류장은 NEVER로 둔다. */
@@ -44,52 +46,65 @@ export function findCurfews(network: Network, home: Point, deadline: number): Cu
   const { patterns, walks, count } = network;
   const nowhere = new Int32Array(count).fill(NEVER);
   const onFoot = nowhere.slice();
-  let improved = network.grid.within(home, HOME_WALK_METERS);
-  for (const stop of improved) onFoot[stop] = deadline - walkSeconds(network, stop, home);
+  const improved = new StopList(count);
+  for (const stop of network.grid.within(home, HOME_WALK_METERS)) {
+    onFoot[stop] = deadline - walkSeconds(network, stop, home);
+    improved.add(stop);
+  }
 
   const byRides: Round[] = [{ boardBy: nowhere, leaveBy: onFoot }];
   const bestBoard = nowhere.slice();
   const bestLeave = onFoot.slice();
+  const boarded = new StopList(count);
+  const sweep = new Sweep(network);
   while (byRides.length <= MAX_RIDES) {
     const alightBy = byRides.at(-1)!.leaveBy;
     const boardBy = nowhere.slice();
-    const boarded: number[] = [];
-    for (const [pattern, lastPosition] of patternsThrough(network, improved, Math.max)) {
+    boarded.clear();
+    sweep.gather(improved, Math.max);
+    for (let i = 0; i < sweep.count; i++) {
+      const pattern = sweep.patterns[i];
       const start = patterns.start[pattern];
+      const last = lastTrip(patterns, pattern);
       let trip = NO_TRIP;
-      for (let position = lastPosition; position >= 0; position--) {
+      for (let position = sweep.take(pattern); position >= 0; position--) {
         const stop = patterns.stops[start + position];
         if (trip !== NO_TRIP) {
           const time = readyTime(patterns, pattern, trip, position);
           if (time > bestBoard[stop]) {
-            if (boardBy[stop] === NEVER) boarded.push(stop);
+            if (boardBy[stop] === NEVER) boarded.add(stop);
             boardBy[stop] = time;
             bestBoard[stop] = time;
           }
         }
-        if (alightBy[stop] !== NEVER) {
+        // 막차를 탔으면 더 늦은 차는 없다.
+        if (trip !== last && alightBy[stop] !== NEVER) {
           trip = Math.max(trip, latestTrip(patterns, pattern, position, alightBy[stop]));
         }
       }
     }
 
     const leaveBy = nowhere.slice();
-    improved = [];
-    const improve = (stop: number, time: number) => {
-      if (time <= bestLeave[stop]) return;
-      if (leaveBy[stop] === NEVER) improved.push(stop);
-      leaveBy[stop] = time;
-      bestLeave[stop] = time;
-    };
-    for (const stop of boarded) {
-      improve(stop, boardBy[stop]);
-      for (let w = walks.start[stop]; w < walks.start[stop + 1]; w++) {
-        improve(walks.to[w], boardBy[stop] - walks.seconds[w]);
+    improved.clear();
+    for (let i = 0; i < boarded.count; i++) {
+      const stop = boarded.stops[i];
+      const time = boardBy[stop];
+      if (time > bestLeave[stop]) {
+        if (leaveBy[stop] === NEVER) improved.add(stop);
+        leaveBy[stop] = bestLeave[stop] = time;
+      }
+      const end = walks.start[stop + 1];
+      for (let w = walks.start[stop]; w < end; w++) {
+        const neighbor = walks.to[w];
+        const earlier = time - walks.seconds[w];
+        if (earlier <= bestLeave[neighbor]) continue;
+        if (leaveBy[neighbor] === NEVER) improved.add(neighbor);
+        leaveBy[neighbor] = bestLeave[neighbor] = earlier;
       }
     }
     byRides.push({ boardBy, leaveBy });
   }
-  return { home, deadline, byRides };
+  return { home, deadline, byRides, latest: bestLeave };
 }
 
 /** 정류장이 아닌 곳에서 차를 0번, 1번, 2번, … 탈 때의 마지막 출발 시각 */
@@ -112,7 +127,7 @@ export const isWorthwhile = (later: number, earlier: number) =>
   later !== NEVER && (earlier === NEVER || later >= earlier + TRANSFER_WORTH);
 
 /** 정류장마다 시각 하나로 줄인다. */
-export function mergeCurfews({ byRides }: Curfews): Int32Array {
+export function mergeCurfews({ byRides }: Pick<Curfews, "byRides">): Int32Array {
   const [onFoot, ...rides] = byRides;
   const merged = onFoot.leaveBy.slice();
   for (const { leaveBy } of rides) {

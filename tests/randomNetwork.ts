@@ -18,7 +18,7 @@ export function createRandom(seed: number) {
 type Random = ReturnType<typeof createRandom>;
 
 /** 가로세로 6km에 정류장을 뿌리고 노선 몇 개를 아무렇게나 잇는다. */
-export function createRandomNetwork(random: Random): Network {
+export function createRandomNetwork(random: Random, [fewest, most] = [3, 9]): Network {
   const count = random.integer(12, 26);
   const stops: StopsFile = {
     collectedOn: {},
@@ -30,7 +30,7 @@ export function createRandomNetwork(random: Random): Network {
     lon: toDeltas(Array.from({ length: count }, () => random.integer(12_696_600, 12_703_400)))
   };
 
-  const lineCount = random.integer(3, 9);
+  const lineCount = random.integer(fewest, most);
   const timetable: TimetableFile = {
     lines: Array.from({ length: lineCount }, (_, i) => ({ name: `${i}번`, kind: random.next() < 0.5 ? "지하철" : "간선" })),
     timetables: [],
