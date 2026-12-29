@@ -93,7 +93,7 @@ export function* explore(
         const stop = patterns.stops[start + position];
         if (previous) {
           const time = arrival(patterns, pattern, trip, position);
-          if (time < soonestAlighting[stop] && time < until() && isUseful(stop, time)) {
+          if (time < soonestAlighting[stop] && time <= until() && isUseful(stop, time)) {
             soonestAlighting[stop] = time;
             alighted.set(stop, { time, previous, step: { mode: "board", pattern, trip, boardAt, alightAt: position } });
           }

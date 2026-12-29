@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { curfewsAt, findCurfews, NEVER, type Curfews } from "../src/engine/curfew.ts";
 import { findLastRoutes, findRoute, retime, toJourney, type Journey, type Ride } from "../src/engine/journey.ts";
 import type { TimetableFile } from "../src/network/format.ts";
-import { buildNetwork, limitWalks } from "../src/network/network.ts";
+import { buildNetwork, limitWalks, pointOf } from "../src/network/network.ts";
 import { latestByBruteForce } from "./exhaustive.ts";
 import { createRandom, createRandomNetwork, randomPoint } from "./randomNetwork.ts";
 
@@ -47,15 +47,18 @@ describe("아무렇게나 만든 노선망 300개에서", () => {
     for (const seed of seeds) {
       const random = createRandom(seed);
       const network = createRandomNetwork(random);
-      const home = randomPoint(random);
+      // 집을 역 이름으로 고르고 귀가 시각을 정해 두면, 내린 자리가 곧 집이라 마감에 딱 맞춰 닿기도 한다.
+      const isStation = seed % 2 === 0;
+      const home = isStation ? pointOf(network, random.integer(0, network.count - 1)) : randomPoint(random);
+      const deadline = isStation ? 23 * 3600 : DEADLINE;
       const place = randomPoint(random);
-      const curfews = findCurfews(network, home, DEADLINE);
+      const curfews = findCurfews(network, home, deadline);
       curfewsAt(network, curfews, place).forEach((_, rides, byRides) => {
         const leave = Math.max(...byRides.slice(0, rides + 1));
         if (leave === NEVER) return;
         const limits = { maxRides: rides, curfews };
         const last = findRoute(network, place, home, leave, limits);
-        expect(last?.arrive, `씨앗 ${seed}, ${rides}번 타기`).toBeLessThanOrEqual(DEADLINE);
+        expect(last?.arrive, `씨앗 ${seed}, ${rides}번 타기`).toBeLessThanOrEqual(deadline);
         expect(findRoute(network, place, home, leave + 1, limits), `씨앗 ${seed}, ${rides}번 타기`).toBeNull();
         checked++;
       });
