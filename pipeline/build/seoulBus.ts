@@ -4,6 +4,7 @@ import { estimateMinutes, traceRun, type BusRun } from "./busRun.ts";
 import { parseFirst, parseLast } from "./clock.ts";
 import { keepServed, keepStops } from "./passThrough.ts";
 import type { FrequencySchedule, Schedule, Stop } from "./schedule.ts";
+import { lateRun, usualEvery } from "./yearEnd.ts";
 
 /** 공항버스·관광버스·한강버스는 집에 가는 버스로 보지 않는다. */
 const KINDS: Record<string, LineKind> = {
@@ -42,6 +43,8 @@ export async function buildSeoulBus(dir: string): Promise<Schedule> {
       .flatMap((pattern) => keepServed(pattern, stops) ?? []);
     if (patterns.length === 0) skipped.push(route.busRouteNm);
     schedule.frequencies.push(...patterns);
+    const late = patterns.length > 0 && lateRun(route, patterns[0]);
+    if (late) schedule.frequencies.push(late);
     schedule.stops.push(...stops);
   }
 
@@ -95,7 +98,7 @@ function traceHalf(route: SeoulBusRoute, kind: LineKind, rows: SeoulBusStop[]): 
     minutes: last.minutes,
     first: Math.min(first?.start ?? last.start, last.start),
     last: last.start,
-    every: Number(route.term)
+    every: usualEvery(route)
   };
 }
 

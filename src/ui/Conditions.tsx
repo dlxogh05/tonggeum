@@ -1,11 +1,11 @@
 import type { DayType } from "../network/format.ts";
-import { formatDuration, formatTime, hours } from "../plan/clock.ts";
+import { formatDuration, formatTime, hours, type ServiceDay } from "../plan/clock.ts";
 import type { Plan } from "../plan/plan.ts";
 import "./Conditions.css";
 
 interface Props {
   plan: Plan;
-  today: DayType;
+  today: ServiceDay;
   onChange(change: Partial<Pick<Plan, "day" | "deadline" | "maxWalk">>): void;
 }
 
@@ -22,7 +22,7 @@ export function Conditions({ plan, today, onChange }: Props) {
         value={plan.day ?? ""}
         onChange={(event) => onChange({ day: (event.target.value || null) as DayType | null })}
       >
-        <option value="">오늘({DAY_NAMES[today]})</option>
+        <option value="">오늘({today === "late" ? "막차 연장" : DAY_NAMES[today]})</option>
         {Object.entries(DAY_NAMES).map(([day, name]) => (
           <option key={day} value={day}>
             {name}

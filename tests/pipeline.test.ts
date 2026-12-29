@@ -11,6 +11,7 @@ import { refreshBus } from "../pipeline/build/regionalBus.ts";
 import type { FrequencySchedule, Schedule } from "../pipeline/build/schedule.ts";
 import { splitLastRun } from "../pipeline/build/seoulBus.ts";
 import { readTrains } from "../pipeline/build/trains.ts";
+import { lateRun, usualEvery } from "../pipeline/build/yearEnd.ts";
 import type { LineKind, TimetableFile } from "../src/network/format.ts";
 
 describe("원본의 시각 읽기", () => {
@@ -134,6 +135,52 @@ describe("막차가 서지 않는 정류장", () => {
 
   it("몇 분 차이는 같은 차로 본다", () => {
     expect(splitLastRun(run, lastTimes(0, -5, 3, 0, 0)).map(({ stops, last }) => [stops.join(""), last])).toEqual([["abcde", 1430]]);
+  });
+});
+
+describe("서울시가 막차를 늦춘 기간에 받은 노선 정보", () => {
+  const route = (busRouteNm: string, day: string) => ({
+    busRouteId: "1",
+    busRouteNm,
+    routeType: "3",
+    term: "18",
+    firstBusTm: `${day}042000`,
+    lastBusTm: `${day}001000`
+  });
+
+  it("심야버스의 배차는 평소 값으로 되돌린다", () => {
+    expect(usualEvery(route("N37", "20261228"))).toBe(30);
+    expect(usualEvery(route("N37", "20270105"))).toBe(18);
+    expect(usualEvery(route("501", "20261228"))).toBe(18);
+  });
+
+  const usual: FrequencySchedule = {
+    line: "501",
+    kind: "간선",
+    days: ["weekday", "saturday", "holiday"],
+    stops: ["차고지", "강남", "종로", "강남 건너편", "차고지 건너편"],
+    orders: [1, 2, 3, 4, 5],
+    minutes: [0, 30, 60, 90, 120],
+    first: 260,
+    last: 1380,
+    every: 10,
+    turn: 2
+  };
+
+  it("늦춘 막차 한 대는 차고지로 돌아가는 방향에만 선다", () => {
+    expect(lateRun(route("501", "20261228"), usual)).toMatchObject({
+      stops: ["강남 건너편", "차고지 건너편"],
+      minutes: [90, 120],
+      orders: [4, 5],
+      last: 24 * 60 + 10,
+      every: 0,
+      isLate: true
+    });
+  });
+
+  it("발표된 노선과 기간이 아니면 막차를 늦추지 않는다", () => {
+    expect(lateRun(route("501", "20270105"), usual)).toBeNull();
+    expect(lateRun(route("1124", "20261228"), usual)).toBeNull();
   });
 });
 

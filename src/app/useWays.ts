@@ -1,9 +1,9 @@
 import { useMemo } from "react";
 import type { Journey } from "../engine/journey.ts";
 import { boarded, canCatch, lastCallOf, type Live } from "../live/approaching.ts";
-import type { DayType } from "../network/format.ts";
 import type { Point } from "../network/geo.ts";
 import type { Stops } from "../network/network.ts";
+import type { ServiceDay } from "../plan/clock.ts";
 import type { Choice, Option, WayName } from "../ui/PlaceCard.tsx";
 import { useAnswer } from "../ui/useAnswer.ts";
 import type { Fallback, Question, Trip, Ways } from "../worker/messages.ts";
@@ -12,7 +12,7 @@ import { useLive } from "./useLive.ts";
 interface Situation {
   stops: Stops | null;
   question: Question;
-  tomorrow: DayType;
+  tomorrow: ServiceDay;
   /** 나서는 곳. 아직 고르지 않았으면 null */
   place: Point | null;
   choice: Choice;

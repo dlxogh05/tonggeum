@@ -72,7 +72,8 @@ export function encodeDay(schedule: Schedule, day: DayType, indexOf: Map<string,
       every: pattern.every,
       ...(pattern.turn && { turn: pattern.turn }),
       ...(pattern.orders && { order: packOrder(pattern.orders) }),
-      ...(pattern.estimated && { estimated: pattern.estimated })
+      ...(pattern.estimated && { estimated: pattern.estimated }),
+      ...(pattern.isLate && { isLate: pattern.isLate })
     })),
     lines
   };

@@ -55,5 +55,9 @@ const HOLIDAYS = new Set([
   "2028-12-25"
 ]);
 
+/** 서울시가 시내버스 막차를 새벽 1시까지 늦추는 밤. 2026년에는 12월 31일까지이고 일요일과 공휴일은 뺀다. */
+const LATE_NIGHTS = new Set(["2026-12-30", "2026-12-31"]);
+
 /** date는 "2027-05-05" 꼴 */
 export const isHoliday = (date: string) => HOLIDAYS.has(date);
+export const isLateNight = (date: string) => LATE_NIGHTS.has(date);

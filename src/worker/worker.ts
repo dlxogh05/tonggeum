@@ -4,10 +4,9 @@ import { findEasyRoute } from "../engine/easy.ts";
 import { delay, findLastRoutes, findRoute, retime, toJourney, type Journey, type Route } from "../engine/journey.ts";
 import { rankMeetings } from "../engine/meeting.ts";
 import { findDash, findFirstRoute, findShortcut } from "../engine/rescue.ts";
-import type { DayType } from "../network/format.ts";
 import { toPlane } from "../network/geo.ts";
 import { buildNetwork, limitWalks, type Network } from "../network/network.ts";
-import { hours } from "../plan/clock.ts";
+import { hours, type ServiceDay } from "../plan/clock.ts";
 import type { Input, Output, Question, TaskName, TaskRequest, TaskResponse } from "./messages.ts";
 
 const tasks: { [T in TaskName]: (input: Input<T>) => Promise<Output<T>> } = {
@@ -74,7 +73,7 @@ const soonest = (journeys: (Journey | null)[]) =>
 
 const networks = new Map<string, Promise<Network>>();
 
-function openNetwork(day: DayType, maxWalk = Infinity): Promise<Network> {
+function openNetwork(day: ServiceDay, maxWalk = Infinity): Promise<Network> {
   const key = `${day} ${maxWalk}`;
   let network = networks.get(key);
   if (!network) {
@@ -86,9 +85,10 @@ function openNetwork(day: DayType, maxWalk = Infinity): Promise<Network> {
   return network;
 }
 
-async function readNetwork(day: DayType): Promise<Network> {
-  const [stops, timetable] = await Promise.all([loadData("stops"), loadData(day)]);
-  return buildNetwork(stops, timetable);
+async function readNetwork(day: ServiceDay): Promise<Network> {
+  const isLateNight = day === "late";
+  const [stops, timetable] = await Promise.all([loadData("stops"), loadData(isLateNight ? "weekday" : day)]);
+  return buildNetwork(stops, timetable, isLateNight);
 }
 
 /** 최근에 구한 집은 다시 계산하지 않는다. 친구를 한 명씩 넣고 빼는 동안 나머지 집은 그대로다. */

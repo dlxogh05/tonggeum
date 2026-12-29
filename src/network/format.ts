@@ -32,6 +32,8 @@ export interface FrequencyPattern {
   order?: number[];
   /** 정류장별 시각이 공개되지 않아 거리로 추정한 노선 */
   estimated?: true;
+  /** 서울시가 막차를 늦추는 밤에만 다니는 차 */
+  isLate?: true;
 }
 
 export interface TimetablePattern {

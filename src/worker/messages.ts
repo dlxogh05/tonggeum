@@ -1,12 +1,12 @@
 import type { Journey, Seen } from "../engine/journey.ts";
 import type { Meeting } from "../engine/meeting.ts";
-import type { DayType } from "../network/format.ts";
 import type { Point } from "../network/geo.ts";
+import type { ServiceDay } from "../plan/clock.ts";
 
 /** 화면이 계산 작업자에게 시킬 수 있는 일 */
 export interface Tasks {
   /** 그날의 시각표를 펼쳐 두고, 정류장마다 노선이 얼마나 많은지(0~1) 알려 준다. */
-  openTimetable(question: { day: DayType }): Float32Array;
+  openTimetable(question: { day: ServiceDay }): Float32Array;
   /** 집마다 막차 시각을 구한다. 여러 집이면 정류장마다 가장 이른 시각을 남긴다. */
   findCurfews(question: Question): { curfews: Int32Array; meetings: Meeting[] };
   /** place에서 집마다 돌아가는 길. pace는 1km를 몇 초에 뛰는지 */
@@ -16,11 +16,11 @@ export interface Tasks {
   /** 처음 타는 차가 실제로 오는 시각을 알 때 다시 셈한 길. 갈아탈 차를 놓치면 null */
   findSighted(question: { trip: Trip; sightings: Map<number, Sighting> }): Map<number, Journey | null>;
   /** 막차를 놓치고 missedAt부터 할 수 있는 것. 급할 때라 걷기 한도는 따지지 않는다. */
-  findFallback(question: { trip: Trip; tomorrow: DayType; missedAt: number }): Fallback;
+  findFallback(question: { trip: Trip; tomorrow: ServiceDay; missedAt: number }): Fallback;
 }
 
 export interface Question {
-  day: DayType;
+  day: ServiceDay;
   homes: Point[];
   /** 집에 닿아야 하는 시각(초) */
   deadline: number;

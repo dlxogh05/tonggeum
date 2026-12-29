@@ -101,9 +101,11 @@ const TRANSFER_METERS = 400;
 /** 이름이 같은 지하철역끼리는 이만큼까지 걷는다. 서울역 경의중앙선과 공항철도는 435m 떨어져 있다. */
 const SAME_STATION_METERS = 500;
 
-export function buildNetwork(stopsFile: StopsFile, timetable: TimetableFile): Network {
+/** 평소의 노선망. isLateNight이면 막차를 늦추는 밤에만 다니는 차도 넣는다. */
+export function buildNetwork(stopsFile: StopsFile, timetable: TimetableFile, isLateNight = false): Network {
   const stops = readStops(stopsFile);
-  const patterns = readPatterns(timetable);
+  const frequencies = timetable.frequencies.filter(({ isLate }) => isLateNight || !isLate);
+  const patterns = readPatterns({ ...timetable, frequencies });
   return {
     ...stops,
     lines: timetable.lines,

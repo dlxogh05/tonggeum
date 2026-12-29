@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { curfewsAt, findCurfews, NEVER, type Curfews } from "../src/engine/curfew.ts";
 import { findLastRoutes, findRoute, retime, toJourney, type Journey, type Ride } from "../src/engine/journey.ts";
-import { limitWalks } from "../src/network/network.ts";
+import type { TimetableFile } from "../src/network/format.ts";
+import { buildNetwork, limitWalks } from "../src/network/network.ts";
 import { latestByBruteForce } from "./exhaustive.ts";
 import { createRandom, createRandomNetwork, randomPoint } from "./randomNetwork.ts";
 
@@ -101,6 +102,41 @@ describe("아무렇게나 만든 노선망 300개에서", () => {
     }
     expect(found).toBeGreaterThan(200);
     expect(missed).toBeGreaterThan(30);
+  });
+});
+
+describe("막차를 늦추는 밤", () => {
+  const stops = {
+    collectedOn: {},
+    stationLines: [],
+    names: ["회사 앞", "집 앞"],
+    district: [],
+    districts: [],
+    lat: [3_750_000, 5_000],
+    lon: [12_700_000, 0]
+  };
+  const timetable: TimetableFile = {
+    lines: [{ name: "501", kind: "간선" }],
+    timetables: [],
+    frequencies: [
+      { line: 0, stops: [0, 1], minutes: [0, 20], first: 300, last: 1340, every: 10 },
+      { line: 0, stops: [0, 1], minutes: [0, 20], first: 1450, last: 1450, every: 0, isLate: true }
+    ]
+  };
+  const usual = buildNetwork(stops, timetable);
+  const late = buildNetwork(stops, timetable, true);
+  const [work, home] = [0, 1].map((stop) => ({ x: usual.x[stop], y: usual.y[stop] }));
+  const ride = (network: typeof usual, leave: number) =>
+    findRoute(network, work, home, leave * 60)?.steps.find((step) => step.mode === "board");
+
+  it("평소의 막차가 떠난 뒤에 마지막 한 대가 더 있다", () => {
+    expect(ride(usual, 1339)).toBeUndefined();
+    expect(ride(late, 1339)).toMatchObject({ trip: 1450 * 60 });
+    expect(ride(late, 1449)).toBeUndefined();
+  });
+
+  it("그 전에는 평소처럼 다닌다", () => {
+    for (const leave of [400, 1000, 1337]) expect(ride(late, leave)).toEqual(ride(usual, leave));
   });
 });
 

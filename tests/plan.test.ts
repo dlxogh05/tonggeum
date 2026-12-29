@@ -39,7 +39,12 @@ describe("오늘 밤", () => {
     expect(at("2027-01-08T23:00").tomorrow).toBe("saturday");
     expect(at("2027-01-10T01:00").tomorrow).toBe("holiday");
     expect(at("2027-01-10T23:00").tomorrow).toBe("weekday");
-    expect(at("2026-12-31T23:00")).toMatchObject({ day: "weekday", tomorrow: "holiday" });
+  });
+
+  it("서울시가 막차를 늦추는 밤은 12월 31일까지다", () => {
+    expect(at("2026-12-30T22:00")).toMatchObject({ day: "late", tomorrow: "late" });
+    expect(at("2027-01-01T01:00")).toMatchObject({ day: "late", tomorrow: "holiday" });
+    expect(at("2027-01-01T22:00").day).toBe("holiday");
   });
 });
 

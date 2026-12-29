@@ -1,5 +1,5 @@
 import type { DayType } from "../network/format.ts";
-import { isHoliday } from "./holidays.ts";
+import { isHoliday, isLateNight } from "./holidays.ts";
 
 /** 시각은 그날 0시부터 센 초다. 새벽 1시는 25시로 이어서 센다. */
 export const hours = (count: number) => count * 3600;
@@ -13,11 +13,14 @@ export const DAWN = hours(24) + FIRST_TRAIN;
 const SEOUL_OFFSET_MS = hours(9) * 1000;
 const DAY_MS = hours(24) * 1000;
 
+/** 어느 시각표로 다니는 날인지. late는 평일 시각표에 늦춘 막차를 더한 날이다. */
+export type ServiceDay = DayType | "late";
+
 /** 지금이 어느 날의 밤인지. 새벽 1시면 아직 어제의 밤이다. */
 export interface Tonight {
-  day: DayType;
+  day: ServiceDay;
   /** 이 밤이 지나고 오는 날. 첫차는 그날 시각표로 다닌다. */
-  tomorrow: DayType;
+  tomorrow: ServiceDay;
   time: number;
   /** 그 밤이 시작된 날의 0시(한국 시각) */
   midnight: Date;
@@ -28,21 +31,28 @@ export function tonightAt(now: Date): Tonight {
   const dayStart = Math.floor(sinceEpoch / DAY_MS) * DAY_MS;
   const midnight = new Date(dayStart - SEOUL_OFFSET_MS);
   return {
-    day: dayTypeOf(new Date(dayStart)),
-    tomorrow: dayTypeOf(new Date(dayStart + DAY_MS)),
+    day: serviceDayOf(new Date(dayStart)),
+    tomorrow: serviceDayOf(new Date(dayStart + DAY_MS)),
     time: Math.floor((now.getTime() - midnight.getTime()) / 1000),
     midnight
   };
 }
 
 /** 날짜를 모르고 요일만 골랐을 때 그다음 날 */
-export const DAY_AFTER: Record<DayType, DayType> = { weekday: "weekday", saturday: "holiday", holiday: "weekday" };
+export const DAY_AFTER: Record<ServiceDay, DayType> = {
+  weekday: "weekday",
+  late: "weekday",
+  saturday: "holiday",
+  holiday: "weekday"
+};
 
 /** date의 UTC 날짜를 한국 날짜로 읽는다. */
-function dayTypeOf(date: Date): DayType {
+function serviceDayOf(date: Date): ServiceDay {
   const weekday = date.getUTCDay();
-  if (weekday === 0 || isHoliday(date.toISOString().slice(0, 10))) return "holiday";
-  return weekday === 6 ? "saturday" : "weekday";
+  const day = date.toISOString().slice(0, 10);
+  if (weekday === 0 || isHoliday(day)) return "holiday";
+  if (weekday === 6) return "saturday";
+  return isLateNight(day) ? "late" : "weekday";
 }
 
 /** 86,460초를 "00:01"로 적는다. 초는 버려서 실제보다 늦은 시각이 나오지 않게 한다. */

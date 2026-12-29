@@ -24,6 +24,8 @@ export interface FrequencySchedule extends Pattern {
   first: number;
   last: number;
   every: number;
+  /** 막차를 늦추는 밤에만 다닌다. */
+  isLate?: true;
   turn?: number;
   /** 정류장마다 공식 노선에서 몇 번째인지 */
   orders?: number[];
