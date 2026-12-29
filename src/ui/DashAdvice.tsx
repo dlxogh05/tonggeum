@@ -23,6 +23,8 @@ const FASTEST = 3 * 60;
 const SLOWEST = 10 * 60;
 /** 1km를 이만큼 천천히 가도 되면 뛸 것까지는 없다. */
 const BRISK_WALK = 10 * 60;
+/** 역 이름으로 고른 곳처럼 이보다 가까우면 이미 역에 있는 것이다. 승강장까지만 뛴다. */
+const AT_STATION = 50;
 
 /** 첫 차까지 얼마나 빨리 뛰어야 하는지 */
 export function DashAdvice({ dash, latest, place, stops, now, pace, onChangePace }: Props) {
@@ -32,27 +34,32 @@ export function DashAdvice({ dash, latest, place, stops, now, pace, onChangePace
 
   const stop = ride.stops[0];
   const meters = walkMeters(stops, place, stop);
+  const isAtStation = stop < stops.stationLines.length && meters < AT_STATION;
   const goal = `${shortNameOf(stops.names[stop])}까지 ${formatMeters(meters)}`;
+  const dashing = isAtStation ? "승강장까지 뛰면" : `${goal}를 뛰면`;
   const isLate = now !== null && (!latest || time > latest.leave);
   // 내 페이스로 뛰면 run.seconds가 걸린다. 그보다 남는 시간만큼 천천히 뛰어도 된다.
   const needed = pace + (ride.depart - time - run.seconds) / (meters / 1000);
+  const hurrying = needed < BRISK_WALK ? `1km를 ${formatSeconds(needed)}에 뛰면` : "빨리 걸으면";
   return (
     <>
       <p className="reason">
         {isLate
-          ? `${goal}. ${needed < BRISK_WALK ? `1km를 ${formatSeconds(needed)}에 뛰면` : "빨리 걸으면"} 탈 수 있어요.`
-          : `${goal}를 뛰면 ${latest ? `${formatDuration(dash.leave - latest.leave)} 더 있을 수 있어요` : "탈 수 있어요"}.`}
+          ? `${isAtStation ? dashing : `${goal}. ${hurrying}`} 탈 수 있어요.`
+          : `${dashing} ${latest ? `${formatDuration(dash.leave - latest.leave)} 더 있을 수 있어요` : "탈 수 있어요"}.`}
       </p>
-      <div className="pace">
-        내 페이스
-        <Stepper
-          less="더 빠르게"
-          more="더 천천히"
-          onStep={(direction) => onChangePace(Math.min(Math.max(pace + direction * PACE_STEP, FASTEST), SLOWEST))}
-        >
-          1km {formatSeconds(pace)}
-        </Stepper>
-      </div>
+      {!isAtStation && (
+        <div className="pace">
+          내 페이스
+          <Stepper
+            less="더 빠르게"
+            more="더 천천히"
+            onStep={(direction) => onChangePace(Math.min(Math.max(pace + direction * PACE_STEP, FASTEST), SLOWEST))}
+          >
+            1km {formatSeconds(pace)}
+          </Stepper>
+        </div>
+      )}
     </>
   );
 }
