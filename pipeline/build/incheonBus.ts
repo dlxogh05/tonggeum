@@ -8,6 +8,7 @@ import {
 } from "../collect/incheonBus.ts";
 import { estimateMinutes, TYPICAL_PACE } from "./busRun.ts";
 import { parseFirst, parseLast } from "./clock.ts";
+import { keepServed } from "./passThrough.ts";
 import type { Schedule, Stop } from "./schedule.ts";
 
 const KINDS: Record<string, LineKind> = {
@@ -41,20 +42,24 @@ export async function buildIncheonBus(dir: string): Promise<Schedule> {
     const minutes = estimateMinutes(stops).map((minute) => Math.round(minute * pace));
 
     for (const [every, days] of Map.groupBy(dayTypes, (day) => interval(info, day))) {
-      schedule.frequencies.push({
-        line: String(info.routeno),
-        kind,
-        route: `I${routeid}`,
-        days,
-        stops: stops.map((stop) => stop.id),
-        orders,
-        minutes,
-        first,
-        last,
-        every,
-        turn: inbound.length > 0 ? outbound.length - 1 : undefined,
-        estimated: true
-      });
+      const pattern = keepServed(
+        {
+          line: String(info.routeno),
+          kind,
+          route: `I${routeid}`,
+          days,
+          stops: stops.map((stop) => stop.id),
+          orders,
+          minutes,
+          first,
+          last,
+          every,
+          turn: inbound.length > 0 ? outbound.length - 1 : undefined,
+          estimated: true
+        },
+        stops
+      );
+      if (pattern) schedule.frequencies.push(pattern);
     }
     schedule.stops.push(...stops);
   }

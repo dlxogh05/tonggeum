@@ -2,6 +2,7 @@ import { dayTypes, type LineKind } from "../../src/network/format.ts";
 import { readSeoulBusRoutes, readSeoulBusStops, type SeoulBusRoute, type SeoulBusStop } from "../collect/seoulBus.ts";
 import { estimateMinutes, traceRun, type BusRun } from "./busRun.ts";
 import { parseFirst, parseLast } from "./clock.ts";
+import { keepServed } from "./passThrough.ts";
 import type { FrequencySchedule, Schedule, Stop } from "./schedule.ts";
 
 /** 공항버스·관광버스·한강버스는 집에 가는 버스로 보지 않는다. */
@@ -28,10 +29,11 @@ export async function buildSeoulBus(dir: string): Promise<Schedule> {
     const kind = KINDS[route.routeType];
     if (!kind) continue;
     const rows = await readSeoulBusStops(dir, route.busRouteId);
-    const patterns = toPatterns(route, kind, rows);
+    const stops = rows.map(toStop);
+    const patterns = toPatterns(route, kind, rows).flatMap((pattern) => keepServed(pattern, stops) ?? []);
     if (patterns.length === 0) skipped.push(route.busRouteNm);
     schedule.frequencies.push(...patterns);
-    schedule.stops.push(...rows.map(toStop));
+    schedule.stops.push(...stops);
   }
 
   console.log(`서울버스: 운행 ${schedule.frequencies.length}개, 시각을 알 수 없어 뺀 노선 ${skipped.join(" ") || "없음"}`);

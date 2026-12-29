@@ -30,6 +30,10 @@ it("실시간 정보에 다른 이름으로 올라 있는 역이 모두 자료�
   expect(Object.keys(LIVE_NAMES).filter((name) => !known.has(`${name}역`))).toEqual([]);
 });
 
+it("버스가 서지 않고 지나가는 다리나 나들목은 정류장으로 나오지 않는다", () => {
+  expect(stopsFile.names.filter((name) => /\((가상|경유|미정차|미경유|무정차|통과)/.test(name))).toEqual([]);
+});
+
 /** 새로 받은 시각표가 이상하면 배포하기 전에 여기서 걸린다. */
 describe.each(dayTypes)("배포하는 자료, %s", (day) => {
   const network = buildNetwork(stopsFile, read<TimetableFile>(day));

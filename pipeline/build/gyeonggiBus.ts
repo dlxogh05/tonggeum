@@ -2,6 +2,7 @@ import { dayTypes, type DayType, type LineKind } from "../../src/network/format.
 import { readGyeonggiTable } from "../collect/gyeonggiBus.ts";
 import { estimateMinutes, TYPICAL_PACE } from "./busRun.ts";
 import { parseFirst, parseLast } from "./clock.ts";
+import { keepServed } from "./passThrough.ts";
 import type { FrequencySchedule, Schedule, Stop } from "./schedule.ts";
 
 /** 시외버스(41~43)·공항버스(51~53)·호출형 똑버스(50)는 뺀다. */
@@ -29,9 +30,6 @@ const prefixOf = (route: Row, day: DayType) =>
   day === "saturday" && !route.satUpFirstTime && route.sunUpFirstTime ? DAY_PREFIX.holiday : DAY_PREFIX[day];
 
 const DIRECTIONS = { 상행: "up", 하행: "down" } as const;
-
-/** 서지 않고 지나가는 지점에는 이름 끝에 표시가 붙어 있다. */
-const PASSES_THROUGH = /\((경유|미정차)\)$/;
 
 type Row = Record<string, string>;
 
@@ -91,25 +89,24 @@ function toPatterns(
   pace: number
 ): FrequencySchedule[] {
   const stops = rows.map(toStop);
-  const minutes = estimateMinutes(stops);
-  const served = stops.map((_, i) => i).filter((i) => !PASSES_THROUGH.test(stops[i].name));
-  if (served.length < 2) return [];
+  const minutes = estimateMinutes(stops).map((minute) => Math.round(minute * pace));
 
   const daysByHours = Map.groupBy(dayTypes, (day) => JSON.stringify(readHours(route, day, direction)));
   return [...daysByHours].flatMap(([hours, days]) => {
     const parsed = JSON.parse(hours) as Hours | null;
     if (!parsed) return [];
-    return {
+    const pattern: FrequencySchedule = {
       line: route.routeName,
       kind,
       route: `G${route.routeId}`,
       days,
-      stops: served.map((i) => stops[i].id),
-      orders: served.map((i) => Number(rows[i].staOrder)),
-      minutes: served.map((i) => Math.round(minutes[i] * pace)),
+      stops: stops.map((stop) => stop.id),
+      orders: rows.map((row) => Number(row.staOrder)),
+      minutes,
       ...parsed,
-      estimated: true as const
+      estimated: true
     };
+    return keepServed(pattern, stops) ?? [];
   });
 }
 

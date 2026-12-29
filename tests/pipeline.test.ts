@@ -6,8 +6,9 @@ import { traceRun } from "../pipeline/build/busRun.ts";
 import { parseClock, parseFirst, parseLast } from "../pipeline/build/clock.ts";
 import { assertNotShrunk } from "../pipeline/build/guard.ts";
 import { buildGyeonggiBus } from "../pipeline/build/gyeonggiBus.ts";
+import { keepServed } from "../pipeline/build/passThrough.ts";
 import { refreshBus } from "../pipeline/build/regionalBus.ts";
-import type { Schedule } from "../pipeline/build/schedule.ts";
+import type { FrequencySchedule, Schedule } from "../pipeline/build/schedule.ts";
 import { readTrains } from "../pipeline/build/trains.ts";
 import type { LineKind, TimetableFile } from "../src/network/format.ts";
 
@@ -70,6 +71,37 @@ describe("정류장 시각으로 막차 한 대 되살리기", () => {
 
   it("맞는 시각이 절반도 안 되면 믿지 않는다", () => {
     expect(traceRun([1400, null, null, null, 1412], expected)).toBeNull();
+  });
+});
+
+describe("서지 않고 지나가는 지점", () => {
+  const names = ["차고지", "한강대교(가상)", "강남", "기점(미정차)_동춘동차고지", "한강대교(경유)", "차고지"];
+  const stops = names.map((name, i) => ({ id: `${i}`, name, lat: 37.5, lon: 127 }));
+  const pattern: FrequencySchedule = {
+    line: "1",
+    kind: "간선",
+    days: ["weekday"],
+    stops: stops.map(({ id }) => id),
+    minutes: [0, 5, 9, 12, 20, 24],
+    orders: [1, 2, 3, 4, 5, 6],
+    first: 300,
+    last: 1400,
+    every: 10,
+    turn: 3
+  };
+
+  it("타고 내릴 수 없게 빼고, 남은 정류장의 시각과 순번은 그대로 둔다", () => {
+    expect(keepServed(pattern, stops)).toEqual({
+      ...pattern,
+      stops: ["0", "2", "5"],
+      minutes: [0, 9, 24],
+      orders: [1, 3, 6],
+      turn: 1
+    });
+  });
+
+  it("서는 곳이 하나뿐이면 버린다", () => {
+    expect(keepServed({ ...pattern, stops: ["0", "1"], minutes: [0, 5], orders: [1, 2] }, stops)).toBeNull();
   });
 });
 
