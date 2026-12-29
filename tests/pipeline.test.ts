@@ -9,6 +9,7 @@ import { buildGyeonggiBus } from "../pipeline/build/gyeonggiBus.ts";
 import { keepServed } from "../pipeline/build/passThrough.ts";
 import { refreshBus } from "../pipeline/build/regionalBus.ts";
 import type { FrequencySchedule, Schedule } from "../pipeline/build/schedule.ts";
+import { splitLastRun } from "../pipeline/build/seoulBus.ts";
 import { readTrains } from "../pipeline/build/trains.ts";
 import type { LineKind, TimetableFile } from "../src/network/format.ts";
 
@@ -105,12 +106,74 @@ describe("서지 않고 지나가는 지점", () => {
   });
 });
 
-describe("경기 버스의 요일", () => {
+describe("막차가 서지 않는 정류장", () => {
+  const run: FrequencySchedule = {
+    line: "1",
+    kind: "마을",
+    days: ["weekday"],
+    stops: ["a", "b", "c", "d", "e"],
+    minutes: [0, 5, 10, 15, 20],
+    orders: [1, 2, 3, 4, 5],
+    first: 300,
+    last: 1430,
+    every: 12
+  };
+  /** 정류장마다 막차가 run의 막차보다 몇 분 늦은지 */
+  const lastTimes = (...slack: number[]) => new Map(slack.map((minutes, i) => [i + 1, run.last + run.minutes[i] + minutes]));
+
+  it("막차가 중간에서 끝나면 거기까지만 싣고, 끝까지 가는 앞차를 따로 싣는다", () => {
+    expect(splitLastRun(run, lastTimes(0, 0, 0, -24, -23))).toEqual([
+      { ...run, stops: ["a", "b", "c"], minutes: [0, 5, 10], orders: [1, 2, 3], turn: undefined },
+      { ...run, last: 1406, turn: undefined }
+    ]);
+  });
+
+  it("혼자 이른 정류장은 빼기만 한다", () => {
+    expect(splitLastRun(run, lastTimes(0, 0, -400, 0, 0)).map(({ stops }) => stops.join(""))).toEqual(["abde"]);
+  });
+
+  it("몇 분 차이는 같은 차로 본다", () => {
+    expect(splitLastRun(run, lastTimes(0, -5, 3, 0, 0)).map(({ stops, last }) => [stops.join(""), last])).toEqual([["abcde", 1430]]);
+  });
+});
+
+describe("경기 버스의 요일과 방향", () => {
   /** 칸은 "|", 줄은 "^"로 나뉜 원본 파일 */
   const table = (rows: Record<string, string>[]) => {
     const columns = [...new Set(rows.flatMap(Object.keys))];
     return [columns, ...rows.map((row) => columns.map((column) => row[column] ?? ""))].map((row) => row.join("|")).join("^");
   };
+
+  it("돌아오는 시각이 비었거나 00:00뿐이면, 나갔다가 돌아올 때까지를 한 번의 운행으로 잇는다", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "tonggeum-"));
+    const up = { routeTypeCd: "30", upFirstTime: "06:00", upLastTime: "23:30", npeekAlloc: "10" };
+    const routes = [
+      { ...up, routeId: "1", routeName: "빈칸" },
+      { ...up, routeId: "2", routeName: "자정", downFirstTime: "00:00", downLastTime: "00:00" },
+      { ...up, routeId: "3", routeName: "따로", downFirstTime: "06:30", downLastTime: "23:50" }
+    ];
+    const stops = ["상행", "상행", "하행", "하행"].map((upDown, i) => ({
+      upDown,
+      staOrder: `${i + 1}`,
+      stationId: `${i}`,
+      stationName: `${i}`,
+      x: "127",
+      y: `37.${[1, 2, 2, 1][i]}`
+    }));
+    await writeFile(join(dir, "route.txt"), table(routes));
+    await writeFile(
+      join(dir, "routestation.txt"),
+      table(routes.flatMap(({ routeId }) => stops.map((stop) => ({ ...stop, routeId }))))
+    );
+    const { frequencies } = await buildGyeonggiBus(dir);
+    await rm(dir, { recursive: true });
+    expect(frequencies.map(({ line, stops, turn, last }) => ({ line, stops: stops.join(""), turn, last }))).toEqual([
+      { line: "빈칸", stops: "0123", turn: 1, last: 23 * 60 + 30 },
+      { line: "자정", stops: "0123", turn: 1, last: 23 * 60 + 30 },
+      { line: "따로", stops: "01", turn: undefined, last: 23 * 60 + 30 },
+      { line: "따로", stops: "23", turn: undefined, last: 23 * 60 + 50 }
+    ]);
+  });
 
   it("토요일 칸만 빈 마을버스는 토요일에도 일요일 시각으로 다닌다", async () => {
     const dir = await mkdtemp(join(tmpdir(), "tonggeum-"));

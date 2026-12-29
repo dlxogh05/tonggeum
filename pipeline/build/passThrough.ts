@@ -6,10 +6,15 @@ import type { FrequencySchedule, Stop } from "./schedule.ts";
  */
 const PASSES_THROUGH = /\((가상|경유|미정차|미경유)\)/;
 
-/** 서지 않는 지점을 뺀 운행. 남은 정류장의 시각과 순번은 그대로다. 서는 곳이 둘도 안 되면 null. */
+/** 서지 않는 지점을 뺀 운행. 서는 곳이 둘도 안 되면 null. */
 export function keepServed(pattern: FrequencySchedule, stops: readonly Stop[]): FrequencySchedule | null {
   const passed = new Set(stops.filter(({ name }) => PASSES_THROUGH.test(name)).map(({ id }) => id));
-  const served = pattern.stops.map((_, i) => i).filter((i) => !passed.has(pattern.stops[i]));
+  return keepStops(pattern, (i) => !passed.has(pattern.stops[i]));
+}
+
+/** 순번이 조건에 맞는 정류장만 남긴 운행. 남은 정류장의 시각과 순번은 그대로다. 남는 곳이 둘도 안 되면 null. */
+export function keepStops(pattern: FrequencySchedule, isKept: (position: number) => boolean): FrequencySchedule | null {
+  const served = pattern.stops.map((_, i) => i).filter(isKept);
   if (served.length < 2) return null;
   return {
     ...pattern,

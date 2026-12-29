@@ -29,8 +29,6 @@ const DAY_PREFIX: Record<DayType, string> = { weekday: "", saturday: "sat", holi
 const prefixOf = (route: Row, day: DayType) =>
   day === "saturday" && !route.satUpFirstTime && route.sunUpFirstTime ? DAY_PREFIX.holiday : DAY_PREFIX[day];
 
-const DIRECTIONS = { 상행: "up", 하행: "down" } as const;
-
 type Row = Record<string, string>;
 
 export async function buildGyeonggiBus(dir: string): Promise<Schedule> {
@@ -43,14 +41,16 @@ export async function buildGyeonggiBus(dir: string): Promise<Schedule> {
   for (const route of routes) {
     const kind = KINDS[route.routeTypeCd];
     if (!kind || route.routeName.includes("예약")) continue;
-    const pace = measurePace(route, rowsOf(route, "상행").map(toStop)) ?? TYPICAL_PACE[kind] ?? 1;
-    for (const [label, direction] of Object.entries(DIRECTIONS)) {
-      const rows = rowsOf(route, label);
-      const patterns = toPatterns(route, kind, direction, rows, pace);
-      if (patterns.length === 0) continue;
-      schedule.frequencies.push(...patterns);
-      schedule.stops.push(...rows.map(toStop));
-    }
+    const [out, back] = [rowsOf(route, "상행"), rowsOf(route, "하행")];
+    const pace = measurePace(route, out.map(toStop)) ?? TYPICAL_PACE[kind] ?? 1;
+    // 하행 시각이 비어 있으면 회차 지점까지 간 차가 그대로 돌아온다고 보고, 나갔다가 돌아올 때까지를 한 번의 운행으로 잇는다.
+    const isRoundTrip = out.length > 0 && back.length > 0 && dayTypes.every((day) => !readHours(route, day, "down"));
+    const patterns = isRoundTrip
+      ? toPatterns(route, kind, "up", [...out, ...back], pace, out.length - 1)
+      : [...toPatterns(route, kind, "up", out, pace), ...toPatterns(route, kind, "down", back, pace)];
+    if (patterns.length === 0) continue;
+    schedule.frequencies.push(...patterns);
+    schedule.stops.push(...[...out, ...back].map(toStop));
   }
 
   console.log(`경기버스: 노선 ${routes.length}개에서 운행 ${schedule.frequencies.length}개`);
@@ -86,7 +86,8 @@ function toPatterns(
   kind: LineKind,
   direction: "up" | "down",
   rows: Row[],
-  pace: number
+  pace: number,
+  turn?: number
 ): FrequencySchedule[] {
   const stops = rows.map(toStop);
   const minutes = estimateMinutes(stops).map((minute) => Math.round(minute * pace));
@@ -104,6 +105,7 @@ function toPatterns(
       orders: rows.map((row) => Number(row.staOrder)),
       minutes,
       ...parsed,
+      turn,
       estimated: true
     };
     return keepServed(pattern, stops) ?? [];
@@ -116,13 +118,15 @@ interface Hours {
   every: number;
 }
 
+/** 첫차와 막차가 모두 00:00이거나, 배차가 없는데 막차만 00:00인 것은 자정이 아니라 빈칸이다. */
 function readHours(route: Row, day: DayType, direction: "up" | "down"): Hours | null {
   const prefix = prefixOf(route, day);
   const column = (name: string) => route[prefix ? prefix + name[0].toUpperCase() + name.slice(1) : name];
-  const first = parseFirst(column(`${direction}FirstTime`));
-  const last = parseLast(column(`${direction}LastTime`));
+  const [firstTime, lastTime] = [column(`${direction}FirstTime`), column(`${direction}LastTime`)];
+  if (firstTime === "00:00" && lastTime === "00:00") return null;
+  const first = parseFirst(firstTime);
+  const last = parseLast(lastTime);
   const every = Number(column("npeekAlloc")) || Number(column("peekAlloc")) || 0;
-  // 배차가 없는 노선의 막차 00:00은 자정이 아니라 빈칸이다.
   if (first === null || last === null || every === 0 || last < first) return null;
   return { first, last, every };
 }

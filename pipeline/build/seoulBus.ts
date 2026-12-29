@@ -2,7 +2,7 @@ import { dayTypes, type LineKind } from "../../src/network/format.ts";
 import { readSeoulBusRoutes, readSeoulBusStops, type SeoulBusRoute, type SeoulBusStop } from "../collect/seoulBus.ts";
 import { estimateMinutes, traceRun, type BusRun } from "./busRun.ts";
 import { parseFirst, parseLast } from "./clock.ts";
-import { keepServed } from "./passThrough.ts";
+import { keepServed, keepStops } from "./passThrough.ts";
 import type { FrequencySchedule, Schedule, Stop } from "./schedule.ts";
 
 /** 공항버스·관광버스·한강버스는 집에 가는 버스로 보지 않는다. */
@@ -21,6 +21,12 @@ const MAX_LAYOVER = 25;
 /** 기점의 막차 기록이 노선 정보보다 이만큼 넘게 늦으면, 중간에서 출발한 다른 차가 섞인 것으로 본다. */
 const MAX_LATER_THAN_LISTED = 15;
 
+/** 정류장에 공개된 막차보다 이만큼 넘게 늦게 지나가게 되면, 막차가 거기에는 서지 않는 것으로 본다. */
+const MAX_LATER_THAN_STOP = 5;
+
+/** 막차가 서지 않는 정류장이 이만큼은 돼야 그 앞차를 따로 싣는다. 이보다 적으면 옆 정류장에서 타면 된다. */
+const MIN_EARLIER_STOPS = 2;
+
 export async function buildSeoulBus(dir: string): Promise<Schedule> {
   const schedule: Schedule = { stops: [], frequencies: [], trains: [] };
   const skipped: string[] = [];
@@ -30,7 +36,10 @@ export async function buildSeoulBus(dir: string): Promise<Schedule> {
     if (!kind) continue;
     const rows = await readSeoulBusStops(dir, route.busRouteId);
     const stops = rows.map(toStop);
-    const patterns = toPatterns(route, kind, rows).flatMap((pattern) => keepServed(pattern, stops) ?? []);
+    const lastTimes = kind === "심야" ? new Map<number, number>() : readLastTimes(route, rows);
+    const patterns = toPatterns(route, kind, rows)
+      .flatMap((pattern) => splitLastRun(pattern, lastTimes))
+      .flatMap((pattern) => keepServed(pattern, stops) ?? []);
     if (patterns.length === 0) skipped.push(route.busRouteNm);
     schedule.frequencies.push(...patterns);
     schedule.stops.push(...stops);
@@ -72,9 +81,9 @@ function toPatterns(route: SeoulBusRoute, kind: LineKind, rows: SeoulBusStop[]):
 function traceHalf(route: SeoulBusRoute, kind: LineKind, rows: SeoulBusStop[]): FrequencySchedule | null {
   const expected = estimateMinutes(rows.map(toStop));
   const first = traceRun(rows.map((row) => parseFirst(row.beginTm)), expected);
-  // 8146처럼 첫차도 막차도 그날 새벽인 버스가 있다. 노선 정보의 두 시각이 같은 날이면 막차를 다음 날로 넘기지 않는다.
-  const parse = route.firstBusTm.slice(0, 8) === route.lastBusTm.slice(0, 8) ? parseFirst : parseLast;
-  const last = kind === "심야" ? lastNightBus(route, first) : traceRun(rows.map((row) => parse(row.lastTm)), expected);
+  const lastTimes = readLastTimes(route, rows);
+  const last =
+    kind === "심야" ? lastNightBus(route, first) : traceRun(rows.map((row) => lastTimes.get(Number(row.seq)) ?? null), expected);
   if (!last) return null;
   return {
     line: route.busRouteNm,
@@ -88,6 +97,33 @@ function traceHalf(route: SeoulBusRoute, kind: LineKind, rows: SeoulBusStop[]): 
     last: last.start,
     every: Number(route.term)
   };
+}
+
+/** 정류장에 공개된 막차 시각. 순번으로 찾는다. */
+function readLastTimes(route: SeoulBusRoute, rows: SeoulBusStop[]): Map<number, number> {
+  // 8146처럼 첫차도 막차도 그날 새벽인 버스가 있다. 노선 정보의 두 시각이 같은 날이면 막차를 다음 날로 넘기지 않는다.
+  const parse = route.firstBusTm.slice(0, 8) === route.lastBusTm.slice(0, 8) ? parseFirst : parseLast;
+  return new Map(rows.flatMap(({ seq, lastTm }) => {
+    const time = parse(lastTm);
+    return time === null ? [] : [[Number(seq), time]];
+  }));
+}
+
+/**
+ * 막차는 중간에서 끝나거나 중간부터 다니기도 한다. 공개된 막차보다 늦게 지나가게 되는 정류장을 막차에서 빼고,
+ * 그런 정류장이 여럿이면 거기에도 서는 마지막 차를 따로 싣는다.
+ */
+export function splitLastRun(run: FrequencySchedule, lastTimes: ReadonlyMap<number, number>): FrequencySchedule[] {
+  /** 정류장의 막차가 이 운행보다 몇 분 늦은지. 이르면 음수 */
+  const slack = run.orders!.map((order, i) => (lastTimes.get(order) ?? Infinity) - (run.last + run.minutes[i]));
+  const stopsWithin = (minutes: number) =>
+    keepStops({ ...run, last: run.last + minutes }, (i) => slack[i] - minutes >= -MAX_LATER_THAN_STOP) ?? [];
+
+  const missed = slack.filter((minutes) => minutes < -MAX_LATER_THAN_STOP).toSorted((a, b) => a - b);
+  // 엉뚱한 시각이 하나쯤 섞여 있어도 끌려가지 않게 가운데 값을 쓴다.
+  const sooner = missed[Math.floor((missed.length - 1) / 2)];
+  const hasEarlierRun = missed.length >= MIN_EARLIER_STOPS && run.last + sooner >= run.first;
+  return [stopsWithin(0), hasEarlierRun ? stopsWithin(sooner) : []].flat();
 }
 
 /**
