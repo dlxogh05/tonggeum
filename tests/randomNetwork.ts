@@ -18,7 +18,10 @@ export function createRandom(seed: number) {
 type Random = ReturnType<typeof createRandom>;
 
 /** 가로세로 6km에 정류장을 뿌리고 노선 몇 개를 아무렇게나 잇는다. */
-export function createRandomNetwork(random: Random, [fewest, most] = [3, 9]): Network {
+export const createRandomNetwork = (random: Random, sizes?: [number, number]): Network =>
+  buildNetwork(...createRandomFiles(random, sizes));
+
+export function createRandomFiles(random: Random, [fewest, most] = [3, 9]): [StopsFile, TimetableFile] {
   const count = random.integer(12, 26);
   const stops: StopsFile = {
     collectedOn: {},
@@ -46,7 +49,7 @@ export function createRandomNetwork(random: Random, [fewest, most] = [3, 9]): Ne
       timetable.frequencies.push(createFrequency(random, line, route, hops));
     }
   }
-  return buildNetwork(stops, timetable);
+  return [stops, timetable];
 }
 
 function createTrips(random: Random, hops: number[]): number[][] {

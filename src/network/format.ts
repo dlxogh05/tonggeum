@@ -52,7 +52,7 @@ export interface TimetableFile {
 }
 
 export interface StopsFile {
-  /** 지역마다 버스 시각을 받은 날 { 서울: "2026-12-28" } */
+  /** 자료마다 받은 날 { "서울 버스": "2026-12-28" } */
   collectedOn: Record<string, string>;
   /** 지하철역마다의 노선. 정류장은 지하철역이 앞에, 버스 정류장이 뒤에 놓인다. */
   stationLines: string[];

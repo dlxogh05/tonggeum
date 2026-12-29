@@ -1,4 +1,4 @@
-import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -6,10 +6,12 @@ import { traceRun } from "../pipeline/build/busRun.ts";
 import { parseClock, parseFirst, parseLast } from "../pipeline/build/clock.ts";
 import { assertNotShrunk } from "../pipeline/build/guard.ts";
 import { buildGyeonggiBus } from "../pipeline/build/gyeonggiBus.ts";
+import { buildIncheonBus } from "../pipeline/build/incheonBus.ts";
 import { keepServed } from "../pipeline/build/passThrough.ts";
-import { refreshBus } from "../pipeline/build/regionalBus.ts";
+import { refresh } from "../pipeline/build/refresh.ts";
 import type { FrequencySchedule, Schedule } from "../pipeline/build/schedule.ts";
 import { splitLastRun } from "../pipeline/build/seoulBus.ts";
+import { linkTrains } from "../pipeline/build/seoulSubway.ts";
 import { readTrains } from "../pipeline/build/trains.ts";
 import { lateRun, usualEvery } from "../pipeline/build/yearEnd.ts";
 import type { LineKind, TimetableFile } from "../src/network/format.ts";
@@ -32,26 +34,48 @@ describe("원본의 시각 읽기", () => {
 });
 
 describe("열차 한 대 읽기", () => {
-  const row = { 열차번호: "1002", 노선번호: "S1101", 노선명: "", 운행유형: "일반", 요일구분: "평일" };
-
-  it("맨 앞에 몰아 적힌 통과역은 빼고 기점에서 떠난다", () => {
-    const [train] = readTrains([
+  it("역마다 적힌 줄을 번호로 모아 시각 순서로 잇고, 급행이 지나치는 역과 빈 차로 가는 열차는 뺀다", () => {
+    const at = (TRAIN_NO: string, station: string, ARRIVETIME: string, LEFTTIME: string) => ({
+      TRAIN_NO,
+      station,
+      ARRIVETIME,
+      LEFTTIME
+    });
+    const trains = linkTrains("평일", [
+      at("K1182", "구로", "23:19:00", "00:00:00"),
+      at("K1182", "도원", "00:00:00", "22:48:30"),
+      at("K1182", "동인천", "00:00:00", "22:47:00"),
+      at("K1182", "주안", "22:53:00", "22:53:30"),
+      at("0229", "주안", "23:58:30", "23:59:00"),
+      at("0229", "동인천", "24:06:00", "24:06:30"),
+      at("0229", "인천", "24:09:30", "00:00:00"),
+      at("5988", "하남검단산", "00:00:00", "24:37:00"),
+      at("5988", "상일동", "24:49:00", "00:00:00")
+    ]);
+    const hour = 60;
+    expect(trains).toEqual([
       {
-        ...row,
-        운행구간기점명: "부천",
-        운행구간정거장: "001-소사+002-구일+003-부천+004-역곡+005-개봉+006-구로",
-        정거장도착시각: "001-00:00+002-00:00+003-00:00+004-05:34+005-05:40+006-05:43",
-        정가장출발시각: "001-05:32+002-05:33+003-05:35+004-05:36+005-05:41+006-00:00"
+        number: 1182,
+        day: "평일",
+        stations: ["동인천", "주안", "구로"],
+        times: [22 * hour + 47, 22 * hour + 53, 23 * hour + 19]
+      },
+      {
+        number: 229,
+        day: "평일",
+        stations: ["주안", "동인천", "인천"],
+        times: [23 * hour + 59, 24 * hour + 6, 24 * hour + 9]
       }
     ]);
-    expect(train.stations).toEqual(["부천", "역곡", "개봉", "구로"]);
-    expect(train.times.map((time) => time - 5 * 60)).toEqual([32, 34, 40, 43]);
   });
 
   it("한 줄에 역 하나씩 적힌 급행은 지나치는 역의 도착과 출발이 같다", () => {
     const at = (station: string, arrival: number, departure: number) => ({
-      ...row,
+      열차번호: "K5002",
+      노선번호: "I4108",
+      노선명: "경의중앙선",
       운행유형: "급행",
+      요일구분: "평일",
       운행구간기점명: "문산",
       운행구간정거장: station,
       정거장도착시각: `${arrival / 1440}`,
@@ -245,6 +269,35 @@ describe("경기 버스의 요일과 방향", () => {
   });
 });
 
+describe("인천 버스의 첫차와 막차", () => {
+  it("하루에 한 번만 다니거나 막차가 빈칸인 버스는 첫차 한 대뿐이다", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "tonggeum-"));
+    const save = (path: string, item: object[]) =>
+      writeFile(join(dir, path), JSON.stringify({ response: { header: {}, body: { items: { item } } } }));
+    const routes = [
+      { routeno: "새벽 한 번", startvehicletime: "0440", endvehicletime: "0440", intervaltime: 0 },
+      { routeno: "자정 넘어 한 번", startvehicletime: "0040", endvehicletime: 40, intervaltime: 40 },
+      { routeno: "막차 빈칸", startvehicletime: "0715", endvehicletime: "0000", intervaltime: 0 },
+      { routeno: "자정 막차", startvehicletime: 520, endvehicletime: "0000", intervaltime: 19 }
+    ].map((route, i) => ({ ...route, routeid: `${i}`, routetp: "간선버스" }));
+    const stops = [1, 2].map((nodeord) => ({ nodeid: `${nodeord}`, nodenm: "", nodeord, gpslati: 37, gpslong: 127 }));
+    await Promise.all(["info", "stops"].map((name) => mkdir(join(dir, name))));
+    await save("routes.json", routes);
+    for (const route of routes) {
+      await save(`info/${route.routeid}.json`, [route]);
+      await save(`stops/${route.routeid}.json`, stops);
+    }
+    const { frequencies } = await buildIncheonBus(dir);
+    await rm(dir, { recursive: true });
+    expect(frequencies.map(({ line, first, last }) => [line, first, last])).toEqual([
+      ["새벽 한 번", 280, 280],
+      ["자정 넘어 한 번", 1480, 1480],
+      ["막차 빈칸", 435, 435],
+      ["자정 막차", 320, 1440]
+    ]);
+  });
+});
+
 describe("새 자료로 바꾸기 전에", () => {
   const withLines = (counts: Partial<Record<LineKind, number>>): TimetableFile => ({
     timetables: [],
@@ -265,8 +318,8 @@ describe("새 자료로 바꾸기 전에", () => {
   });
 });
 
-describe("지역마다 따로 새로 고치기", () => {
-  it("원본을 받지 못한 지역은 지난번 시각표와 그때 날짜를 그대로 쓴다", async () => {
+describe("받은 것만 새로 고치기", () => {
+  it("원본을 받지 못했으면 지난번 시각표와 그때 날짜를 그대로 쓴다", async () => {
     const dir = await mkdtemp(join(tmpdir(), "tonggeum-"));
     const rawFile = join(dir, "routes.json");
     const scheduleFile = join(dir, "schedules", "bus.json");
@@ -279,11 +332,11 @@ describe("지역마다 따로 새로 고치기", () => {
     await writeFile(rawFile, "");
     await utimes(rawFile, collectedAt, collectedAt);
 
-    const built = await refreshBus(rawFile, scheduleFile, async () => schedule);
+    const built = await refresh(rawFile, scheduleFile, async () => schedule);
     expect(built).toEqual({ collectedOn: "2026-12-28", ...schedule });
 
     await rm(rawFile);
-    const kept = await refreshBus(rawFile, scheduleFile, () => Promise.reject(new Error("없는 원본을 읽었다")));
+    const kept = await refresh(rawFile, scheduleFile, () => Promise.reject(new Error("없는 원본을 읽었다")));
     expect(kept).toEqual(built);
     await rm(dir, { recursive: true });
   });

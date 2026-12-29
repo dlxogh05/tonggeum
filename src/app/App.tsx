@@ -20,7 +20,7 @@ import { Sources } from "../ui/Sources.tsx";
 import { TimeBar } from "../ui/TimeBar.tsx";
 import { useAnswer } from "../ui/useAnswer.ts";
 import { useTonight } from "../ui/useTonight.ts";
-import { countLit } from "./lit.ts";
+import { countLit, type Lit } from "./lit.ts";
 import { toAreas, toFleet, toLabels, toLegs } from "./scene.ts";
 import { useCityData } from "./useCityData.ts";
 import { useCoveredEdges } from "./useCoveredEdges.ts";
@@ -316,7 +316,7 @@ export function App() {
               </button>
             </p>
           ) : (
-            <LitSummary lit={lit && lit[Math.floor((time - EVENING) / 60)]} most={lit?.[0]} homes={homes} isSample={isSample} />
+            <LitSummary lit={lit} time={time} homes={homes} isSample={isSample} />
           )}
         </TimeBar>
         <Conditions plan={plan} today={tonight.day} onChange={changePlan} />
@@ -333,20 +333,28 @@ export function App() {
 const formatCount = (count: number) => String(count).replace(/\B(?=(\d{3})+$)/g, ",");
 
 interface LitSummaryProps {
-  /** 이 시각에 켜져 있는 정류장 수 */
-  lit: number | null;
-  most: number | undefined;
+  lit: Lit | null;
+  time: number;
   homes: readonly Home[];
   isSample: boolean;
 }
 
-function LitSummary({ lit, most, homes, isSample }: LitSummaryProps) {
-  if (lit === null) return <p>시각표를 펼치는 중이에요.</p>;
-  if (most === 0) return <p>{homes[0].name}까지 가는 막차를 찾지 못했어요. 수도권 안에서 골라 주세요.</p>;
+/** 이 시각에 집에 갈 수 있는 정류장이 얼마나 되는지 */
+function LitSummary({ lit, time, homes, isSample }: LitSummaryProps) {
+  if (!lit) return <p>시각표를 펼치는 중이에요.</p>;
+  if (lit.overnight[0] === 0) return <p>{homes[0].name}까지 가는 막차를 찾지 못했어요. 수도권 안에서 골라 주세요.</p>;
+  const minute = Math.floor((time - EVENING) / 60);
+  const count = lit.overnight[minute];
+  const overnightOnly = count - lit.last[minute];
   return (
     <p>
       {isSample && `${homes[0].name} 근처에 산다면 `}
-      정류장 <strong>{formatCount(lit)}곳</strong>에서 {homes.length > 1 && "모두 "}집에 갈 수 있어요
+      정류장 <strong>{formatCount(count)}곳</strong>에서 {homes.length > 1 && "모두 "}집에 갈 수 있어요
+      {overnightOnly > 0 && (
+        <>
+          . <em>{formatCount(overnightOnly)}곳</em>은 심야버스로만 가요
+        </>
+      )}
     </p>
   );
 }

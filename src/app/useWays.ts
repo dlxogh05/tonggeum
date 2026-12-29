@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { isWorthwhile } from "../engine/curfew.ts";
 import type { Journey } from "../engine/journey.ts";
 import { boarded, canCatch, lastCallOf, type Live } from "../live/approaching.ts";
 import type { Point } from "../network/geo.ts";
@@ -80,9 +81,10 @@ export function useWays({ stops, question, tomorrow, place, choice, pace, now, l
       [trip, needsFallback, tomorrow, missedAt]
     )
   );
+  const overnight = ways?.overnight ?? null;
   const waits = useMemo(
-    () => (fallback.output && fallback.to?.trip === trip ? listWaits(fallback.output) : null),
-    [fallback.output, fallback.to, trip]
+    () => (fallback.output && fallback.to?.trip === trip ? listWaits(fallback.output, overnight, missedAt) : null),
+    [fallback.output, fallback.to, trip, overnight, missedAt]
   );
   const waitLives = useLive(waits ?? NOTHING, { stops, now, watched: "next" });
 
@@ -163,5 +165,15 @@ function isWorthRunning(dash: Option, latest: Option | null, now: number | null)
   return !latest || latest.isBroken || dash.journey.leave >= latest.journey.leave + DASH_WORTH;
 }
 
-const listWaits = ({ shortcut, next }: Fallback): Option[] =>
-  compact([shortcut && { kind: "shortcut", journey: shortcut, metersLeft: shortcut.meters }, toOption("next", next)]);
+/** 막차를 놓친 뒤에 할 수 있는 것. 먼저 나서는 것부터 */
+function listWaits({ shortcut, next, first }: Fallback, overnight: Journey | null, missedAt: number): Option[] {
+  const canWait = overnight !== null && overnight.leave >= missedAt;
+  // 남은 차가 심야버스 막차뿐이면 같은 길을 두 번 보일 까닭이 없다.
+  const isOnlyOvernight = canWait && next !== null && !isWorthwhile(overnight.leave, next.leave);
+  return compact([
+    shortcut && { kind: "shortcut", journey: shortcut, metersLeft: shortcut.meters },
+    toOption("next", isOnlyOvernight ? null : next),
+    toOption("overnight", canWait ? overnight : null),
+    toOption("first", first)
+  ]).sort((a, b) => a.journey.leave - b.journey.leave);
+}

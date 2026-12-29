@@ -4,27 +4,30 @@ import { readXlsx } from "../collect/xlsx.ts";
 import { estimateMinutes } from "./busRun.ts";
 import { parseClock } from "./clock.ts";
 import type { FrequencySchedule, Schedule, Stop, TrainSchedule } from "./schedule.ts";
+import { readSeoulTrains } from "./seoulSubway.ts";
 import { readTrains, type Train, type TrainRow } from "./trains.ts";
 
-interface LineSource {
+interface Line {
   name: string;
-  /** 운행정보 파일의 노선번호 */
-  trains: string[];
   /** 역사정보 파일의 노선번호. 앞에서부터 찾는다. */
   stations: string[];
 }
 
-const LINES: LineSource[] = [
-  // 서울교통공사 표(S1101)에도 같은 열차가 있지만 묵어서, 실제로 다니는 열차와 10분까지 어긋난다(2026-12-29).
-  { name: "1호선", trains: ["I1101", "I4101"], stations: ["I4101", "I1101", "I4102", "I4401"] },
-  { name: "2호선", trains: ["S1102"], stations: ["S1102", "S1121", "S1122"] },
-  { name: "3호선", trains: ["S1103"], stations: ["I1103", "I4106"] },
-  { name: "4호선", trains: ["S1104"], stations: ["I1104", "I4103", "I4104"] },
-  { name: "5호선", trains: ["S1105"], stations: ["S1105"] },
-  { name: "6호선", trains: ["S1106"], stations: ["S1106"] },
-  { name: "7호선", trains: ["S1107"], stations: ["S1107"] },
-  { name: "8호선", trains: ["S1108"], stations: ["S1108", "S4108"] },
-  { name: "9호선", trains: ["S1109"], stations: ["S1109"] },
+/** 서울시가 역별 시각표를 따로 공개하는 노선. 운행정보 파일에도 있지만 거기 것은 바뀐 시각을 늦게 따라온다(docs/data.md). */
+const SEOUL_LINES: Line[] = [
+  { name: "1호선", stations: ["I4101", "I1101", "I4102", "I4401"] },
+  { name: "2호선", stations: ["S1102", "S1121", "S1122"] },
+  { name: "3호선", stations: ["I1103", "I4106"] },
+  { name: "4호선", stations: ["I1104", "I4103", "I4104"] },
+  { name: "5호선", stations: ["S1105"] },
+  { name: "6호선", stations: ["S1106"] },
+  { name: "7호선", stations: ["S1107"] },
+  { name: "8호선", stations: ["S1108", "S4108"] },
+  { name: "9호선", stations: ["S1109"] }
+];
+
+/** 그 밖의 노선. trains는 운행정보 파일의 노선번호다. */
+const LINES: (Line & { trains: string[] })[] = [
   { name: "신분당선", trains: ["I11D1"], stations: ["I11D1"] },
   { name: "수인분당선", trains: ["I28K1"], stations: ["I4105", "I28K1"] },
   { name: "경의중앙선", trains: ["I4108"], stations: ["I4108", "I4102"] },
@@ -42,28 +45,15 @@ const LINES: LineSource[] = [
 ];
 
 function lineCode(row: TrainRow): string | null {
-  // 부천·인천 구간만 따로 적은 7호선 표. 서울교통공사 표에 같은 열차가 끝까지 들어 있다.
-  if (row.노선명 === "수도권 도시철도 7호선") return null;
   // 공항 직통열차는 표를 따로 사야 한다.
   if (row.운행유형 === "직통") return null;
-  // 경부선 표에 대구권 광역철도가 섞여 있다.
-  if (/^(구미|경산|동대구)$/.test(row.운행구간기점명)) return null;
-  // 1호선 표에 있는 역이 아닌 신호 지점
-  if (/^(마전|시흥연)$/.test(row.운행구간정거장)) return null;
   // 저녁 열차부터 L41G2, L41G3, …으로 노선번호가 하나씩 밀려 있다.
   if (row.노선명 === "김포골드라인") return "L41G1";
   return row.노선번호;
 }
 
-/** 운행정보 파일이 줄여 쓴 역 이름. "강남구"처럼 앞부분만 자른 것은 stationFinder가 찾는다. */
+/** 원본이 줄여 쓰거나 다르게 쓴 역 이름. "강남구"처럼 앞부분만 자른 것은 stationFinder가 찾는다. */
 const ABBREVIATIONS: Record<string, string> = {
-  지하서: "서울",
-  "1지청": "청량리",
-  "1종로": "종로3가",
-  "1동대": "동대문",
-  동두중: "동두천중앙",
-  평지제: "평택지제",
-  쌍용나: "쌍용",
   신길온: "능길",
   신길온천: "능길",
   신수원: "수원",
@@ -110,38 +100,52 @@ const PUBLISHED = {
 /** 에버라인은 막차에만 역별 시각이 있고 그 앞은 "5:30 ~ 7:00 운행간격 10분"처럼 적혀 있다. 가장 뜸할 때가 10분이다. */
 const EVERLINE = { first: 5.5 * 60, every: 10 };
 
+const readStationRows = (dir: string) => readXlsx(join(dir, "역사정보.xlsx"));
+
+/** 1~9호선. 역 이름과 자리는 다른 노선처럼 역사정보 파일에서 찾는다. */
+export async function buildSeoulSubway(dir: string, stationDir: string): Promise<Schedule> {
+  const trains = await readSeoulTrains(dir);
+  const stationRows = await readStationRows(stationDir);
+  const schedule: Schedule = { stops: [], frequencies: [], trains: [] };
+
+  for (const line of SEOUL_LINES) {
+    const findStation = stationFinder(line, stationRows);
+    schedule.trains.push(...groupTrains(line.name, trains.get(line.name)!, findStation));
+    schedule.stops.push(...findStation.all());
+  }
+  return schedule;
+}
+
 export async function buildSubway(dir: string): Promise<Schedule> {
   const rows = (await readXlsx(join(dir, "운행정보.xlsx"))) as unknown as TrainRow[];
   const byLine = Map.groupBy(rows, lineCode);
-  const stationRows = await readXlsx(join(dir, "역사정보.xlsx"));
+  const stationRows = await readStationRows(dir);
   const schedule: Schedule = { stops: [], frequencies: [], trains: [] };
 
   for (const line of LINES) {
     const findStation = stationFinder(line, stationRows);
     const lineRows = line.trains.flatMap((code) => byLine.get(code) ?? []);
-    const stopIds = (names: string[]) => names.map((name) => findStation(name).id);
 
     if (line.name in PUBLISHED) {
       const longest = lineRows.map((row) => row.운행구간정거장).reduce((a, b) => (b.length > a.length ? b : a));
       const stations = longest.split(",").map((item) => findStation(item.replace(/^\d+-/, "")));
       schedule.frequencies.push(...fromPublished(line.name as keyof typeof PUBLISHED, stations));
     } else {
-      const trains = readTrains(lineRows);
-      const patterns = groupTrains(line.name, trains, stopIds);
+      const patterns = groupTrains(line.name, readTrains(lineRows), findStation);
       if (line.name === "에버라인") schedule.frequencies.push(...patterns.flatMap(repeatLastTrain));
       else schedule.trains.push(...patterns);
-      console.log(`${line.name}: 열차 ${trains.length}편, 운행 ${patterns.length}개`);
     }
     schedule.stops.push(...findStation.all());
   }
   return schedule;
 }
 
-function groupTrains(line: string, trains: Train[], stopIds: (names: string[]) => string[]): TrainSchedule[] {
+function groupTrains(line: string, trains: Train[], findStation: (name: string) => Stop): TrainSchedule[] {
   const hasSaturday = trains.some((train) => /토|주말/.test(train.day));
   const groups = Map.groupBy(trains, (train) => `${train.day} ${train.stations.join(" ")}`);
+  console.log(`${line}: 열차 ${trains.length}편, 서는 역이 다른 것 ${groups.size}가지`);
   return [...groups.values()].flatMap((group) => {
-    const stops = stopIds(group[0].stations);
+    const stops = group[0].stations.map((name) => findStation(name).id);
     const days = readDays(group[0].day, hasSaturday);
     return splitOvertaking(group).map((lane) => ({
       line,
@@ -205,7 +209,7 @@ function fromPublished(line: keyof typeof PUBLISHED, stations: Stop[]): Frequenc
 
 const plainName = (name: string) => name.replace(/\(.*?\)/g, "").replace(/[\s·.]/g, "").replace(/역$/, "");
 
-function stationFinder(line: LineSource, rows: Record<string, string>[]) {
+function stationFinder(line: Line, rows: Record<string, string>[]) {
   const stations = new Map<string, Stop>();
   const add = (row: Record<string, string>) => {
     const name = plainName(row.역사명);

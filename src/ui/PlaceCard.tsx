@@ -19,9 +19,9 @@ import "./PlaceCard.css";
 /** 집에 가는 네 가지 방법 */
 export type WayName = "now" | "easy" | "last" | "rescue";
 
-/** 한 방법에서 고를 수 있는 길. 비상일 때는 뛰거나, 가까이까지 가거나, 다음 차를 기다린다. */
+/** 한 방법에서 고를 수 있는 길. 비상일 때는 뛰거나, 가까이까지 가거나, 다음 차나 심야버스나 첫차를 탄다. */
 export interface Option {
-  kind: "now" | "easy" | "last" | "dash" | "shortcut" | "next";
+  kind: "now" | "easy" | "last" | "dash" | "shortcut" | "next" | "overnight" | "first";
   journey: Journey;
   /** 집까지 못 가는 길이면 내린 곳에서 집까지 남은 거리 */
   metersLeft?: number;
@@ -119,6 +119,7 @@ function Everyone({ everyone, homes, time, choice, now, onChoose }: Props & { ev
             <time>{formatTime(parting.until)}</time>까지
           </strong>
           {now !== null && <Countdown until={parting.until} />}
+          {parting.overnight > parting.until && <span>심야버스까지 타면 {formatTime(parting.overnight)}까지</span>}
         </p>
       ) : (
         <p className="verdict">집까지 가는 차를 찾지 못한 사람이 있어요.</p>
@@ -225,12 +226,13 @@ function WayPicker(props: WayProps) {
 
 /** 오늘 밤에 나설 길이고, 알림이 울릴 때가 아직 지나지 않았는지 */
 function canRemind({ kind, journey, isBroken }: Option, now: number | null): boolean {
-  if (now === null || isBroken || !["easy", "last", "next"].includes(kind)) return false;
+  if (now === null || isBroken || !["easy", "last", "next", "overnight", "first"].includes(kind)) return false;
   return journey.leave - now > REMIND_MINUTES * 60;
 }
 
 /** 방법 하나와, 그렇게 가면 언제까지 나서야 하는지 */
-function WayButton({ name, options, way, time, now, leave, isNow, onClick }: WayProps & { name: WayName; onClick(): void }) {
+function WayButton(props: WayProps & { name: WayName; onClick(): void }) {
+  const { name, everyone, choice, options, way, time, now, leave, isNow, onClick } = props;
   const LABELS: Record<WayName, string> = {
     now: isNow ? "지금 나서면" : `${formatTime(leave)} 출발`,
     easy: "편한 길",
@@ -239,7 +241,10 @@ function WayButton({ name, options, way, time, now, leave, isNow, onClick }: Way
   };
   const found = options[name];
   const first = found?.[0];
-  const until = first?.kind === "easy" || first?.kind === "last" || first?.kind === "dash" ? first.journey.leave : null;
+  // 비상은 심야버스가 있으면 그 막차까지, 없으면 뛰어서라도 막차를 탈 수 있을 때까지다.
+  const overnight = name === "rescue" ? everyone?.[choice.home].overnight : null;
+  const isUntil = first && ["easy", "last", "dash"].includes(first.kind);
+  const until = overnight?.leave ?? (isUntil ? first.journey.leave : null);
   return (
     <button
       type="button"
@@ -285,8 +290,10 @@ function LeaveStepper({ leave, isNow, now, onChangeLeave }: WayProps) {
 }
 
 function Verdict(props: WayProps & { option: Option }) {
-  const { option, stops, time, now, leave, latest } = props;
+  const { option, options, everyone, choice, stops, time, now, leave, latest } = props;
   const { kind, journey, metersLeft, live, isBroken } = option;
+  const easy = options.easy?.[0]?.journey;
+  const overnight = everyone?.[choice.home].overnight;
   if (isBroken) {
     return (
       <p className="verdict broken">
@@ -325,23 +332,36 @@ function Verdict(props: WayProps & { option: Option }) {
       {kind === "easy" && latest && latest.leave - journey.leave >= 60 && (
         <p className="reason">{compare(journey, latest)}</p>
       )}
+      {kind === "last" && easy && hoursOf(journey) - hoursOf(easy) >= LONG_WAY && (
+        <p className="reason">{describeLongWay(journey, easy)}</p>
+      )}
+      {kind === "last" && overnight && (
+        <p className="reason">놓쳐도 심야버스가 {formatTime(overnight.leave)}까지 있어요.</p>
+      )}
       {kind === "dash" && stops && <DashAdvice {...props} dash={journey} stops={stops} />}
     </>
   );
 }
 
-/** 첫차가 다니기 시작하는 시각. 이보다 먼저 오는 것은 아직 오늘 밤의 차다. */
-const FIRST_TRAINS = hours(28);
+const WAIT_NAMES: Partial<Record<Option["kind"], string>> = { next: "다음 차", overnight: "심야버스", first: "첫차" };
 
 function OptionName({ option: { kind, journey } }: { option: Option }) {
   if (kind === "dash") return "뛰어가기";
   if (kind === "shortcut") return "가까이까지";
   return (
     <>
-      <time>{formatTime(journey.leave)}</time>{" "}
-      {kind === "next" ? (journey.leave >= FIRST_TRAINS ? "첫차" : "다음 차") : describeTransfers(journey)}
+      <time>{formatTime(journey.leave)}</time> {WAIT_NAMES[kind] ?? describeTransfers(journey)}
     </>
   );
+}
+
+/** 막차 길이 편한 길보다 이만큼 넘게 더 걸리면 알려 준다. */
+const LONG_WAY = hours(1);
+
+/** 조금 더 있자고 집에는 훨씬 늦게 닿는 막차 길 */
+function describeLongWay(last: Journey, easy: Journey): string {
+  const later = formatDuration(last.leave - easy.leave);
+  return `편한 길보다 ${later} 더 있는 대신 집에는 ${formatDuration(last.arrive - easy.arrive)} 늦게 닿아요.`;
 }
 
 /** 편한 길이 막차 길보다 무엇이 나은지 */
@@ -355,6 +375,7 @@ function compare(easy: Journey, latest: Journey): string {
   return `${earlier} 차마다 몇 분씩 여유가 있어요.`;
 }
 
+const hoursOf = ({ leave, arrive }: Journey) => arrive - leave;
 const walkOf = ({ legs }: Journey) => legs.reduce((sum, leg) => sum + (leg.mode === "walk" ? leg.seconds : 0), 0);
 const ridesOf = ({ legs }: Journey) => legs.filter(({ mode }) => mode === "ride").length;
 const isWalk = (journey: Journey) => ridesOf(journey) === 0;

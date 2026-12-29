@@ -37,7 +37,7 @@ describe("실시간 정보를 묻는 서버 함수", () => {
 
   it("서울 버스의 위치에, 도착 시각을 아는 차는 그 시각을 붙인다", async () => {
     const arrival = { mkTm: "2026-12-29 00:20:10.0", vehId1: "11", traTime1: "200", vehId2: "12", traTime2: "900" };
-    const bus = { gpsX: "127.03", gpsY: "37.5", isrunyn: "1", islastyn: "0" };
+    const bus = { gpsX: "127.03", gpsY: "37.5", isrunyn: "1", islastyn: "0", dataTm: "20261229002018" };
     answerWith({
       getArrInfoByRouteAll: {
         msgHeader: { headerCd: "0" },
@@ -51,7 +51,8 @@ describe("실시간 정보를 묻는 서버 함수", () => {
             { ...bus, vehId: "12", sectOrd: "20", islastyn: "1" },
             { ...bus, vehId: "13", sectOrd: "12" },
             { ...bus, vehId: "지나감", sectOrd: "30" },
-            { ...bus, vehId: "쉬는 중", sectOrd: "25", isrunyn: "0" }
+            { ...bus, vehId: "쉬는 중", sectOrd: "25", isrunyn: "0" },
+            { ...bus, vehId: "운행을 마침", sectOrd: "26", islastyn: "1", dataTm: "20261229000918" }
           ]
         }
       }
@@ -142,6 +143,13 @@ describe("실시간 정보를 묻는 서버 함수", () => {
       { id: "2호선 3017", number: 2017, at: "신림", ago: 60, ...answer },
       { id: "2호선 2345", number: 2345, at: "교대", ago: 10, ...answer }
     ]);
+  });
+
+  it("2호선은 첫 숫자를 바꿔 알려 온 번호를 시각표의 번호로 되돌리고, 지선은 그대로 둔다", async () => {
+    const train = { subwayId: "1002", btrainSttus: "일반", trainLineNm: "성수행 - 문래방면", bstatnNm: "성수", arvlCd: "99" };
+    const sent = { ...train, arvlMsg3: "대림", recptnDt: "2026-12-29 00:20:20" };
+    const trains: { number: number }[] = await trainsAt("신도림", ["3017", "8512", "5502"].map((btrainNo) => ({ ...sent, btrainNo })));
+    expect(trains.map(({ number }) => number)).toEqual([2017, 2512, 5502]);
   });
 
   it("두 번 알려 온 열차는 새로 적은 것만 남기고, 신분당선은 번호와 때를 믿지 않는다", async () => {
@@ -277,6 +285,13 @@ describe("지하철", () => {
     }
   });
 
+  it("번호가 같아도 시각표보다 한참 앞서 와 있으면, 지금 거기를 지날 다른 열차로 본다", () => {
+    const runs = [run(2001, AT + 1200), run(2003, AT + 1800)];
+    expect(see(runs, [{ number: 2003 }], AT + 860).vehicles).toMatchObject([{ arrival: AT + 1200 }]);
+    // 기점에서는 떠날 때까지 기다리는 중일 수 있다.
+    expect(see(runs, [{ number: 2003, at: "서초" }], AT + 860).vehicles).toMatchObject([{ arrival: AT + 1800 }]);
+  });
+
   it("이미 떠난 열차와 위치를 오래 알려 오지 않은 열차는 뺀다", () => {
     const runs = [run(2001, AT + 1200), run(2003, AT + 1500)];
     expect(see(runs, [{ at: "삼성", ago: 20 }], AT + 1210).vehicles).toMatchObject([{ ahead: [], arrival: AT + 1200 }]);
@@ -307,7 +322,7 @@ describe("지하철", () => {
 
   it("뒤에 오는 급행이 먼저 내려 주면 급행을 고른다", () => {
     const runs = [run(2001, AT + 1200), run(9501, AT + 1260, { arrive: AT + 1600, isLast: true })];
-    const { mine } = see(runs, [{ id: "완행" }, { id: "급행", number: 9501, isExpress: true }], AT);
+    const { mine } = see(runs, [{ id: "완행" }, { id: "급행", number: 9501, isExpress: true }]);
     expect(mine).toMatchObject({ id: "급행", isLast: true, rideTime: 340 });
   });
 

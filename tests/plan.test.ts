@@ -107,15 +107,25 @@ describe("약속 링크", () => {
 
 describe("헤어질 시각", () => {
   const homes = [seohyeon, bupyeong];
-  const leaving = (...times: number[]) => ({ last: times.map((leave) => ({ leave, arrive: leave, legs: [] })) });
+  const at = (leave: number) => ({ leave, arrive: leave, legs: [] });
+  const leaving = (...times: number[]) => ({ last: times.map(at), overnight: null });
 
   it("막차가 가장 이른 집에 맞추고, 누구 하나라도 못 가면 없다", () => {
     const parting = partingOf(homes, [leaving(hours(24.5), hours(23)), leaving(hours(24.25))]);
-    expect(parting).toEqual({ until: hours(24.25), first: bupyeong });
+    expect(parting).toEqual({ until: hours(24.25), first: bupyeong, overnight: hours(24.25) });
     expect(invitationTo("강남", parting!, true)).toBe(
       "강남에서 00:15에 해산하면 모두 막차로 집에 가요.\n먼저 일어날 사람: 부평역"
     );
     expect(partingOf(homes, [leaving(hours(24)), leaving()])).toBeNull();
+  });
+
+  it("심야버스가 있는 집은 심야버스로, 없는 집은 막차로 센 것 가운데 이른 쪽까지 더 있을 수 있다", () => {
+    const lateBus = { ...leaving(hours(24)), overnight: at(hours(27)) };
+    expect(partingOf(homes, [lateBus, leaving(hours(25))])).toEqual({
+      until: hours(24),
+      first: seohyeon,
+      overnight: hours(25)
+    });
   });
 });
 

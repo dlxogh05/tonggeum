@@ -1,4 +1,4 @@
-/** data/raw의 원본으로 src/data의 파일을 만든다. 버스는 원본이 없는 지역이면 data/schedules의 지난번 시각표를 쓴다. */
+/** data/raw의 원본으로 src/data의 파일을 만든다. 받아야 하는 원본이 없으면 data/schedules의 지난번 시각표를 쓴다. */
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,35 +11,38 @@ import { assertNotShrunk } from "./build/guard.ts";
 import { buildGyeonggiBus } from "./build/gyeonggiBus.ts";
 import { buildIncheonBus } from "./build/incheonBus.ts";
 import { buildPlaces } from "./build/places.ts";
-import { refreshBus, type RegionalBus } from "./build/regionalBus.ts";
+import { refresh } from "./build/refresh.ts";
 import type { Schedule } from "./build/schedule.ts";
 import { buildSeoulBus } from "./build/seoulBus.ts";
-import { buildSubway } from "./build/subway.ts";
+import { buildSeoulSubway, buildSubway } from "./build/subway.ts";
 import { readJson } from "./collect/http.ts";
 import { dataDir, rawDir, schedulesDir } from "./paths.ts";
 
 const raw = (name: string) => join(rawDir, name);
 const published = (name: string) => join(dataDir, `${name}.json`);
-const busOf = (name: string, listFile: string, build: (dir: string) => Promise<Schedule>) =>
-  refreshBus(join(raw(name), listFile), join(schedulesDir, `${name}.json`), () => build(raw(name)));
-
-const districts = await readDistricts(raw("openStreetMap"));
-const subway = await buildSubway(raw("subway"));
-const buses: Record<string, RegionalBus> = {
-  서울: await busOf("seoulBus", "routes.json", buildSeoulBus),
-  경기: await busOf("gyeonggiBus", "route.txt", buildGyeonggiBus),
-  인천: await busOf("incheonBus", "routes.json", buildIncheonBus)
-};
-const sources = [subway, ...Object.values(buses)];
-const schedule: Schedule = {
+const collected = (name: string, listFile: string, build: (dir: string) => Promise<Schedule>) =>
+  refresh(join(raw(name), listFile), join(schedulesDir, `${name}.json`), () => build(raw(name)));
+const merge = (sources: Schedule[]): Schedule => ({
   stops: sources.flatMap((source) => source.stops),
   frequencies: sources.flatMap((source) => source.frequencies),
   trains: sources.flatMap((source) => source.trains)
+});
+
+const districts = await readDistricts(raw("openStreetMap"));
+const seoulSubway = await collected("seoulSubway", "stations.json", (dir) => buildSeoulSubway(dir, raw("subway")));
+const subway = merge([seoulSubway, await buildSubway(raw("subway"))]);
+const buses = {
+  "서울 버스": await collected("seoulBus", "routes.json", buildSeoulBus),
+  "경기 버스": await collected("gyeonggiBus", "route.txt", buildGyeonggiBus),
+  "인천 버스": await collected("incheonBus", "routes.json", buildIncheonBus)
 };
+const schedule = merge([subway, ...Object.values(buses)]);
 const { file, indexOf } = numberStops(schedule, districts);
 console.log(`정류장 ${indexOf.size.toLocaleString()}곳, 그중 지하철역 ${file.stationLines.length}곳`);
 
-const collectedOn = Object.fromEntries(Object.entries(buses).map(([region, bus]) => [region, bus.collectedOn]));
+const collectedOn = Object.fromEntries(
+  Object.entries({ "지하철 1~9호선": seoulSubway, ...buses }).map(([name, source]) => [name, source.collectedOn])
+);
 const stops: StopsFile = { collectedOn, ...file };
 const timetables = dayTypes.map((day) => [day, encodeDay(schedule, day, indexOf)] as const);
 for (const [day, timetable] of timetables) {

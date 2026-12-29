@@ -41,6 +41,8 @@ type Row = Record<string, string | number | null | undefined>;
 
 /** 이보다 멀리 있는 차는 언제 올지 말하기 이르다. */
 const FAR_STOPS = 40;
+/** 위치를 이만큼(초) 새로 알려 오지 않은 버스는 운행을 마친 것이다. 15분쯤 지나야 목록에서 사라진다. */
+const STALE_SECONDS = 5 * 60;
 
 const busesTo: Record<Region, (route: string, stop: number) => Promise<LiveBuses>> = {
   async S(busRouteId, stop) {
@@ -51,7 +53,8 @@ const busesTo: Record<Region, (route: string, stop: number) => Promise<LiveBuses
     const here = arrivals.find(({ staOrd }) => Number(staOrd) === stop);
     const seconds = new Map(here && [1, 2].map((n) => [here[`vehId${n}`], Number(here[`traTime${n}`]) - ageOf(here.mkTm)]));
     const buses = positions
-      .filter(({ sectOrd, isrunyn }) => isrunyn !== "0" && isComing(Number(sectOrd), stop))
+      .filter(({ isrunyn, dataTm }) => isrunyn !== "0" && ageOf(dataTm) < STALE_SECONDS)
+      .filter(({ sectOrd }) => isComing(Number(sectOrd), stop))
       .map(({ vehId, sectOrd, gpsX, gpsY, islastyn }) => ({
         id: String(vehId),
         seconds: seconds.get(vehId) ?? null,
@@ -176,15 +179,16 @@ async function trainsTo(station: string): Promise<LiveTrain[]> {
 /** 물은 역을 이미 떠났다는 arvlCd */
 const LEFT = "2";
 
-/** 시각표에 적힌 열차번호. 2호선은 어떤 열차를 3으로 시작하는 번호로 알려 준다(3017 = 2017). */
+/** 시각표에 적힌 열차번호. 2호선은 1과 5로 시작하는 지선 말고는 첫 숫자를 바꿔 알려 주기도 한다(3017 = 2017, 8512 = 2512). */
 function numberOf(line: string, id: string): number {
   const digits = id.replace(/\D/g, "");
-  return Number(line === "2호선" ? digits.replace(/^3/, "2") : digits);
+  return Number(line === "2호선" ? digits.replace(/^[^15]/, "2") : digits);
 }
 
-/** 한국 시각으로 적힌 "2026-12-29 04:14:48.0"에서 지금까지 흐른 시간(초) */
+/** 한국 시각으로 적힌 "2026-12-29 04:14:48.0"이나 "20261229041448"에서 지금까지 흐른 시간(초) */
 function ageOf(writtenAt: Row[string]): number {
-  const at = Date.parse(`${String(writtenAt).slice(0, 19).replace(" ", "T")}+09:00`);
+  const [year, month, day, hour, minute, second] = String(writtenAt).match(/^\d{4}|\d\d/g) ?? [];
+  const at = Date.parse(`${year}-${month}-${day}T${hour}:${minute}:${second}+09:00`);
   return Number.isNaN(at) ? 0 : Math.max(Math.round((Date.now() - at) / 1000), 0);
 }
 

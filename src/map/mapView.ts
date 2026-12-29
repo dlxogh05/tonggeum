@@ -1,3 +1,4 @@
+import type { StopCurfews } from "../engine/night.ts";
 import type { BasemapFile } from "../network/format.ts";
 import type { Point } from "../network/geo.ts";
 import type { Stops } from "../network/network.ts";
@@ -13,8 +14,8 @@ import { readPalette } from "./palette.ts";
 export interface Scene {
   basemap: BasemapFile | null;
   stops: Stops | null;
-  /** 정류장마다 불이 꺼지는 시각(초). 아직 계산 전이면 null */
-  curfews: Int32Array | null;
+  /** 정류장마다 막차와 심야버스가 끊기는 시각(초). 아직 계산 전이면 null */
+  curfews: StopCurfews | null;
   traffic: Float32Array | null;
   labels: readonly Label[];
   /** 불빛에 반영할 시각(초) */
@@ -188,7 +189,7 @@ export class MapView {
     if (this.lights === undefined) this.lights = lightUp(this.canvases.lights);
     this.lights?.change({
       stops,
-      curfews: curfews ?? new Int32Array(stops.count),
+      curfews: curfews ?? { last: new Int32Array(stops.count), overnight: new Int32Array(stops.count) },
       traffic: traffic ?? new Float32Array(stops.count)
     });
   }

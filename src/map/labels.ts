@@ -6,11 +6,11 @@ export interface Label {
   name: string;
   place: Point;
   kind: "district" | "area" | "neighborhood" | "station" | "stop";
-  /** 이곳에서 집에 가는 막차가 끊기는 시각. 알면 끊긴 뒤에 이름을 흐리게 쓴다. */
+  /** 이때가 지나면 심야버스로도 집에 갈 수 없다. 알면 그 뒤에 이름을 흐리게 쓴다. */
   until?: number;
 }
 
-/** time에도 불이 켜져 있는 곳인지. 끊기는 시각을 모르면 켜진 것으로 본다. */
+/** time에도 집에 갈 수 있는 곳인지. 끊기는 시각을 모르면 켜진 것으로 본다. */
 export const isLit = (until: number | undefined, time = 0) => until === undefined || until >= time;
 
 /** 이만큼 다가가야 이름이 보인다. */

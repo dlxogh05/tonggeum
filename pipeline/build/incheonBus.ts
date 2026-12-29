@@ -28,8 +28,7 @@ export async function buildIncheonBus(dir: string): Promise<Schedule> {
   for (const { routeid } of routes) {
     const info = await readIncheonInfo(dir, routeid);
     const kind = KINDS[info?.routetp ?? ""];
-    const first = parseFirst(padClock(info?.startvehicletime));
-    const last = parseLast(padClock(info?.endvehicletime));
+    const { first, last } = readHours(info);
     const rows = await readIncheonStops(dir, routeid);
     if (!kind || first === null || last === null || last < first || rows.length < 2) continue;
 
@@ -71,6 +70,14 @@ export async function buildIncheonBus(dir: string): Promise<Schedule> {
 const byOrder = (a: TagoStop, b: TagoStop) => a.nodeord - b.nodeord;
 
 const toStop = (row: TagoStop): Stop => ({ id: row.nodeid, name: row.nodenm, lat: row.gpslati, lon: row.gpslong });
+
+/** 하루에 한 번만 다니면 첫차와 막차가 같다. 배차가 없는데 막차만 0000인 것은 자정이 아니라 빈칸이다. */
+function readHours(info: TagoRouteInfo | undefined) {
+  const [start, end] = [info?.startvehicletime, info?.endvehicletime].map(padClock);
+  const first = parseFirst(start);
+  const isFirstOnly = end === start || (end === "0000" && !info?.intervaltime);
+  return { first, last: isFirstOnly ? first : parseLast(end) };
+}
 
 /** 430처럼 앞의 0이 떨어진 숫자로 올 때가 있다. */
 function padClock(value: string | number | undefined): string {

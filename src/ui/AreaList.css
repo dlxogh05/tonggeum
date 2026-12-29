@@ -72,18 +72,22 @@
       font-size: 1.125rem;
       font-weight: 500;
       line-height: 1.3;
+
+      &[data-gone] {
+        text-decoration: line-through;
+      }
     }
 
     &[data-gone] {
       color: var(--ink-dim);
+    }
 
-      & time {
-        text-decoration: line-through;
-      }
+    &:not([data-gone]) time[data-gone] ~ .overnight {
+      color: var(--ink);
     }
   }
 
-  & .first {
+  & .more {
     color: var(--ink-dim);
     font-size: 0.8125rem;
   }
@@ -109,7 +113,7 @@
       padding: 0.5rem 0.75rem;
     }
 
-    & .first {
+    & .more {
       order: 1;
     }
 

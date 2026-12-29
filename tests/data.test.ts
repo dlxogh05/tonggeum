@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { findCurfews } from "../src/engine/curfew.ts";
 import { findLastRoutes } from "../src/engine/journey.ts";
 import { rankMeetings } from "../src/engine/meeting.ts";
+import { findNight, lastFrom, withoutOvernight } from "../src/engine/night.ts";
 import { dayTypes, type PlacesFile, type StopsFile, type TimetableFile } from "../src/network/format.ts";
 import { LIVE_NAMES } from "../src/live/stations.ts";
 import { distance, toPlane } from "../src/network/geo.ts";
@@ -84,12 +84,13 @@ describe.each(dayTypes)("배포하는 자료, %s", (day) => {
   });
 
   it.each(Object.entries(HOMES))("%s에 사는 사람이 번화가에서 돌아온다", (_, home) => {
-    const curfews = findCurfews(network, toPlane(home), DEADLINE);
-    const evenings = rankMeetings(network, [curfews], areas);
+    const night = findNight(network, withoutOvernight(network), toPlane(home), DEADLINE);
+    const evenings = rankMeetings([night], areas);
     expect(evenings.length).toBeGreaterThan(areas.length * 0.95);
     expect(evenings.at(-1)!.until).toBeGreaterThan(hours(20));
 
     for (const { area, until } of evenings.filter((_, i) => i % SAMPLE_EVERY === 0)) {
+      const { network, curfews } = lastFrom(night, areas[area]);
       const [latest] = findLastRoutes(network, curfews, areas[area]);
       expect(latest.leave).toBe(until);
       expect(latest.arrive).toBeLessThanOrEqual(DEADLINE);

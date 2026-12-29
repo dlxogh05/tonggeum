@@ -17,7 +17,8 @@ export function toAreas({ areas }: PlacesFile, meetings: readonly Meeting[], hom
   return areas.map((area, i) => {
     const meeting = byArea.get(i);
     const first = meeting && homes.length > 1 ? homes[meeting.leaveBy.indexOf(meeting.until)].name : null;
-    return { name: area.name, place: toPlane(area), until: meeting?.until ?? NEVER, firstToLeave: first };
+    const { until, overnight } = meeting ?? { until: NEVER, overnight: NEVER };
+    return { name: area.name, place: toPlane(area), until, overnight, firstToLeave: first };
   });
 }
 
@@ -25,7 +26,7 @@ export function toAreas({ areas }: PlacesFile, meetings: readonly Meeting[], hom
 export function toLabels({ districts, suburbs, neighborhoods }: PlacesFile, areas: readonly Area[]): Label[] {
   const areaNames = new Set(areas.map((area) => area.name));
   return [
-    ...areas.map(({ name, place, until }): Label => ({ name, place, until, kind: "area" })),
+    ...areas.map(({ name, place, overnight }): Label => ({ name, place, until: overnight, kind: "area" })),
     ...[...suburbs, ...districts]
       .filter(({ name }) => !areaNames.has(name))
       .map((at): Label => ({ name: at.name, place: toPlane(at), kind: "district" })),

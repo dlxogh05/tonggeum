@@ -1,5 +1,6 @@
 import type { Journey, Seen } from "../engine/journey.ts";
 import type { Meeting } from "../engine/meeting.ts";
+import type { StopCurfews } from "../engine/night.ts";
 import type { Point } from "../network/geo.ts";
 import type { ServiceDay } from "../plan/clock.ts";
 
@@ -7,8 +8,8 @@ import type { ServiceDay } from "../plan/clock.ts";
 export interface Tasks {
   /** 그날의 시각표를 펼쳐 두고, 정류장마다 노선이 얼마나 많은지(0~1) 알려 준다. */
   openTimetable(question: { day: ServiceDay }): Float32Array;
-  /** 집마다 막차 시각을 구한다. 여러 집이면 정류장마다 가장 이른 시각을 남긴다. */
-  findCurfews(question: Question): { curfews: Int32Array; meetings: Meeting[] };
+  /** 집마다 막차 시각과, 심야버스까지 탈 때의 시각을 구한다. 여러 집이면 정류장마다 가장 이른 시각을 남긴다. */
+  findCurfews(question: Question): { curfews: StopCurfews; meetings: Meeting[] };
   /** place에서 집마다 돌아가는 길. pace는 1km를 몇 초에 뛰는지 */
   findWays(question: { question: Question; place: Point; pace: number }): Ways[];
   /** leave에 나서면 언제 집에 닿는지. 갈 수 없으면 null */
@@ -47,13 +48,17 @@ export interface Ways {
   easy: Journey | null;
   /** 첫 차까지 뛰어갈 때의 막차 길 */
   dash: Journey | null;
+  /** 막차가 끊긴 뒤에도 심야버스로 가는 가장 늦은 길. 막차보다 늦지 않으면 null */
+  overnight: Journey | null;
 }
 
 export interface Fallback {
   /** 남은 차로 집에 가장 가까이 가는 길. meters는 내린 곳에서 집까지 남은 거리다. */
   shortcut: (Journey & { meters: number }) | null;
-  /** 다음으로 집에 가는 차. 대개 첫차다. */
+  /** 오늘 밤에 남은 차로 집에 가장 일찍 닿는 길. 첫차보다 늦게 닿으면 null */
   next: Journey | null;
+  /** 다음 날 시각표의 첫차 길 */
+  first: Journey | null;
 }
 
 export type TaskName = keyof Tasks;

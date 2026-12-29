@@ -3,9 +3,10 @@ dist/
 .env.local
 *.log
 
-# 버스 원본은 npm run collect로 새로 받는다. 나머지 원본은 저장소에 함께 둔다.
+# 버스와 1~9호선 원본은 npm run collect로 새로 받는다. 나머지 원본은 저장소에 함께 둔다.
 data/raw/seoulBus/
 data/raw/gyeonggiBus/
 data/raw/incheonBus/
+data/raw/seoulSubway/
 # 경기 버스는 인증키 없이 언제든 받을 수 있어서 만든 시각표도 남기지 않는다.
 data/schedules/gyeonggiBus.json

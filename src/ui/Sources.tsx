@@ -3,8 +3,10 @@ import type { StopsFile } from "../network/format.ts";
 import { Icon } from "./Icon.tsx";
 import "./Sources.css";
 
+/** 자료에 적힌 기준 달이 month다. 없으면 받은 달을 보여 준다. */
 const SOURCES = [
-  { what: "지하철 시각표", who: "국가철도공단", url: "https://www.data.go.kr/data/15013206/standard.do" },
+  { what: "지하철 1~9호선", who: "서울교통공사", url: "https://data.seoul.go.kr/dataList/OA-101/A/1/datasetView.do" },
+  { what: "그 밖의 지하철", who: "국가철도공단", url: "https://www.data.go.kr/data/15013206/standard.do", month: "2026-06" },
   { what: "서울 버스", who: "서울특별시", url: "https://data.seoul.go.kr/dataList/OA-15067/S/1/datasetView.do" },
   { what: "경기 버스", who: "경기도", url: "https://www.data.go.kr/data/15080658/openapi.do" },
   { what: "인천 버스", who: "국토교통부 TAGO", url: "https://www.data.go.kr/data/15098529/openapi.do" },
@@ -34,10 +36,11 @@ export function Sources({ collectedOn }: { collectedOn: StopsFile["collectedOn"]
           </button>
         </header>
         <dl>
-          {SOURCES.map(({ what, who, url }) => (
+          {SOURCES.map(({ what, who, url, month = collectedOn?.[what]?.slice(0, 7) }) => (
             <div key={what}>
               <dt>{what}</dt>
               <dd>
+                {month && <time dateTime={month}>{month.replace(/-0?/, "년 ")}월</time>}
                 <a href={url} target="_blank" rel="noreferrer">
                   {who}
                 </a>
@@ -45,25 +48,7 @@ export function Sources({ collectedOn }: { collectedOn: StopsFile["collectedOn"]
             </div>
           ))}
         </dl>
-        {collectedOn && (
-          <p>
-            {describeMonths(collectedOn)}에 받았고, 지하철은 운영사마다 가장 최근에 공개한 시각표예요.
-          </p>
-        )}
       </dialog>
     </>
   );
-}
-
-/** "서울·인천 버스는 2026년 12월, 경기 버스는 2027년 1월" */
-function describeMonths(collectedOn: StopsFile["collectedOn"]): string {
-  const regions = Object.keys(collectedOn);
-  const months = [...new Set(regions.map((region) => collectedOn[region].slice(0, 7)))];
-  return months
-    .map((yearMonth) => {
-      const [year, month] = yearMonth.split("-").map(Number);
-      const collected = regions.filter((region) => collectedOn[region].startsWith(yearMonth));
-      return `${collected.join("·")} 버스는 ${year}년 ${month}월`;
-    })
-    .join(", ");
 }

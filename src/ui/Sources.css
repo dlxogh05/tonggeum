@@ -51,8 +51,7 @@
     border-top: 1px solid var(--line);
   }
 
-  & dt,
-  & p {
+  & dt {
     color: var(--ink-soft);
   }
 
@@ -60,8 +59,9 @@
     margin: 0;
   }
 
-  & p {
-    margin-top: 0.75rem;
-    font-size: 0.875rem;
+  & time {
+    margin-right: 0.5rem;
+    color: var(--ink-dim);
+    font-size: 0.8125rem;
   }
 }

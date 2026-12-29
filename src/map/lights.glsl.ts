@@ -1,11 +1,11 @@
 import { AMBER_LEFT, LAMP_LEFT } from "./glow.ts";
 
-/** 정류장 하나. 남은 시간에 따라 밝은 전구색에서 호박색, 잿불로 식다가 꺼진다. */
+/** 정류장 하나. 막차까지 남은 시간에 따라 밝은 전구색에서 호박색, 잿불로 식는다. 심야버스도 끊기면 꺼진다. */
 export const LAMP = /* glsl */ `
 in vec2 place;
 in float traffic;
-in float curfew;
-in float curfewBefore;
+in vec2 curfew;
+in vec2 curfewBefore;
 
 uniform vec2 center;
 uniform vec2 middle;
@@ -25,13 +25,15 @@ const vec3 ASH = vec3(0.020, 0.021, 0.024);
 const float LAMP_LEFT = ${LAMP_LEFT}.0;
 const float AMBER_LEFT = ${AMBER_LEFT}.0;
 
-vec3 glowUntil(float until) {
-  float left = until - time;
+// until은 막차가 끊기는 시각과 심야버스가 끊기는 시각
+vec3 glowUntil(vec2 until) {
+  float left = until.x - time;
   float heat = clamp(left / LAMP_LEFT, 0.0, 1.0);
   vec3 color = left < AMBER_LEFT
     ? mix(EMBER, AMBER, max(left, 0.0) / AMBER_LEFT)
     : mix(AMBER, LAMP, min((left - AMBER_LEFT) / (LAMP_LEFT - AMBER_LEFT), 1.0));
-  return mix(ASH, color * (0.45 + 0.55 * heat), smoothstep(-90.0, 90.0, left));
+  vec3 rest = mix(ASH, EMBER * 0.35, smoothstep(-90.0, 90.0, until.y - time));
+  return mix(rest, color * (0.45 + 0.55 * heat), smoothstep(-90.0, 90.0, left));
 }
 
 void main() {

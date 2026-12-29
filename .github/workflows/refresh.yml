@@ -40,7 +40,7 @@ jobs:
       - if: env.DATA_GO_KR_KEY != ''
         run: npm run collect seoulBus incheonBus
       - if: env.SEOUL_OPENAPI_KEY != ''
-        run: npm run collect subwayRiders
+        run: npm run collect seoulSubway subwayRiders
       - run: npm run build:data
       - run: npm test
       - run: npm run build

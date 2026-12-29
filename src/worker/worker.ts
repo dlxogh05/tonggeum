@@ -1,8 +1,9 @@
 import { loadData } from "../data/index.ts";
-import { findCurfews, mergeCurfews, NEVER, type Curfews } from "../engine/curfew.ts";
+import { isWorthwhile, NEVER } from "../engine/curfew.ts";
 import { findEasyRoute } from "../engine/easy.ts";
-import { delay, findLastRoutes, findRoute, retime, toJourney, type Journey, type Route } from "../engine/journey.ts";
+import { delay, findLastRoutes, findRoute, retime, toJourney, type Route } from "../engine/journey.ts";
 import { rankMeetings } from "../engine/meeting.ts";
+import { findNight, lastFrom, leaveByStops, withoutOvernight, type Night } from "../engine/night.ts";
 import { findDash, findFirstRoute, findShortcut } from "../engine/rescue.ts";
 import { toPlane } from "../network/geo.ts";
 import { buildNetwork, limitWalks, type Network } from "../network/network.ts";
@@ -18,22 +19,26 @@ const tasks: { [T in TaskName]: (input: Input<T>) => Promise<Output<T>> } = {
     );
   },
   async findCurfews(question) {
-    const network = await openNetwork(question.day, question.maxWalk);
-    const everyone = curfewsOf(network, question);
+    const everyone = await nightsOf(question);
     const { areas } = await loadData("places");
-    return {
-      curfews: everyone.map(mergeCurfews).reduce(earlier),
-      meetings: rankMeetings(network, everyone, areas.map(toPlane))
-    };
+    const curfews = everyone.map(leaveByStops).reduce((a, b) => ({
+      last: earlier(a.last, b.last),
+      overnight: earlier(a.overnight, b.overnight)
+    }));
+    return { curfews, meetings: rankMeetings(everyone, areas.map(toPlane)) };
   },
   async findWays({ question, place, pace }) {
-    const network = await openNetwork(question.day, question.maxWalk);
-    return curfewsOf(network, question).map((curfews) => {
+    const everyone = await nightsOf(question);
+    return everyone.map((night) => {
+      const { network, curfews } = lastFrom(night, place);
       const last = findLastRoutes(network, curfews, place);
+      const { network: whole, curfews: overnights } = night.overnight;
+      const [overnight] = findLastRoutes(whole, overnights, place);
       return {
         last: last.map((route) => toJourney(network, route)),
         easy: show(network, last[0] && findEasyRoute(network, curfews, place, last[0])),
-        dash: show(network, findDash(network, curfews, place, pace))
+        dash: show(network, findDash(network, curfews, place, pace)),
+        overnight: overnight && isWorthwhile(overnight.leave, last[0].leave) ? toJourney(whole, overnight) : null
       };
     });
   },
@@ -47,17 +52,20 @@ const tasks: { [T in TaskName]: (input: Input<T>) => Promise<Output<T>> } = {
   },
   async findFallback({ trip: { day, place, home }, tomorrow, missedAt }) {
     const [tonight, nextDay] = await Promise.all([openNetwork(day), openNetwork(tomorrow)]);
-    const later = show(tonight, findFirstRoute(tonight, place, home, missedAt));
-    const first = show(nextDay, findFirstRoute(nextDay, place, home, missedAt - DAY));
-    const next = soonest([later, first && delay(first, DAY)]);
+    const next = show(tonight, findFirstRoute(tonight, place, home, missedAt));
+    const morning = show(nextDay, findFirstRoute(nextDay, place, home, missedAt - DAY));
+    const first = morning && delay(morning, DAY);
+    const soonest = Math.min(next?.arrive ?? Infinity, first?.arrive ?? Infinity);
     const shortcut = findShortcut(tonight, place, home, missedAt);
     return {
       // 조금만 기다리면 집까지 가는 차가 있는데 중간에 내릴 까닭은 없다.
       shortcut:
-        shortcut && (!next || shortcut.route.arrive + SHORTCUT_LEAD <= next.arrive)
+        shortcut && shortcut.route.arrive + SHORTCUT_LEAD <= soonest
           ? { ...toJourney(tonight, shortcut.route), meters: shortcut.meters }
           : null,
-      next
+      // 첫차가 더 일찍 데려다주면 밤에 헤맬 까닭이 없다.
+      next: next && next.arrive <= soonest ? next : null,
+      first
     };
   }
 };
@@ -67,9 +75,6 @@ const DAY = hours(24);
 const SHORTCUT_LEAD = hours(1);
 
 const show = (network: Network, route: Route | null | undefined) => (route ? toJourney(network, route) : null);
-
-const soonest = (journeys: (Journey | null)[]) =>
-  journeys.reduce((best, journey) => (journey && (!best || journey.arrive < best.arrive) ? journey : best), null);
 
 const networks = new Map<string, Promise<Network>>();
 
@@ -91,18 +96,28 @@ async function readNetwork(day: ServiceDay): Promise<Network> {
   return buildNetwork(stops, timetable, isLateNight);
 }
 
+/** 심야버스를 뺀 노선망은 원래 노선망이 있는 동안 남겨 둔다. */
+const ordinaries = new WeakMap<Network, Network>();
+
+function ordinaryOf(whole: Network): Network {
+  const ordinary = ordinaries.get(whole) ?? withoutOvernight(whole);
+  ordinaries.set(whole, ordinary);
+  return ordinary;
+}
+
 /** 최근에 구한 집은 다시 계산하지 않는다. 친구를 한 명씩 넣고 빼는 동안 나머지 집은 그대로다. */
-const recent = new Map<string, Curfews>();
+const recent = new Map<string, Night>();
 const RECENT_LIMIT = 12;
 
-function curfewsOf(network: Network, { day, homes, deadline, maxWalk }: Question): Curfews[] {
+async function nightsOf({ day, homes, deadline, maxWalk }: Question): Promise<Night[]> {
+  const whole = await openNetwork(day, maxWalk);
   return homes.map((home) => {
     const key = [day, deadline, maxWalk, home.x, home.y].join();
-    const curfews = recent.get(key) ?? findCurfews(network, home, deadline);
+    const night = recent.get(key) ?? findNight(whole, ordinaryOf(whole), home, deadline);
     recent.delete(key);
-    recent.set(key, curfews);
+    recent.set(key, night);
     if (recent.size > RECENT_LIMIT) recent.delete(recent.keys().next().value!);
-    return curfews;
+    return night;
   });
 }
 

@@ -1,3 +1,4 @@
+import type { StopCurfews } from "../engine/night.ts";
 import type { Point } from "../network/geo.ts";
 import type { Stops } from "../network/network.ts";
 import { middleOf, type Camera, type Viewport } from "./camera.ts";
@@ -11,14 +12,14 @@ const FAR_BLUR = 16;
 /** 정류장마다의 불빛 */
 export interface LightField {
   stops: Stops;
-  /** 정류장마다 불이 꺼지는 시각(초) */
-  curfews: Int32Array;
+  /** 정류장마다 막차와 심야버스가 끊기는 시각(초) */
+  curfews: StopCurfews;
   /** 정류장마다 다니는 노선이 많은 정도, 0~1 */
   traffic: Float32Array;
 }
 
 /** 불빛 하나마다 셰이더에 넘기는 값과, 그 값에 든 수의 개수 */
-const LAMP_VALUES = { place: 2, traffic: 1, curfew: 1, curfewBefore: 1 };
+const LAMP_VALUES = { place: 2, traffic: 1, curfew: 2, curfewBefore: 2 };
 type LampValue = keyof typeof LAMP_VALUES;
 
 export interface Moment {
@@ -41,7 +42,7 @@ export class Lights {
   private readonly buffers: Record<LampValue, WebGLBuffer>;
   private isCompiled = false;
   private count = 0;
-  private curfews: Int32Array | null = null;
+  private curfews: Float32Array | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     const gl = canvas.getContext("webgl2", { antialias: false, depth: false });
@@ -78,16 +79,12 @@ export class Lights {
 
   /** 불빛을 바꾼다. 전에 있던 불빛은 물결이 지나갈 때까지 남아 있는다. */
   change({ stops, curfews, traffic }: LightField): void {
-    const places = new Float32Array(stops.count * 2);
-    for (let stop = 0; stop < stops.count; stop++) {
-      places[stop * 2] = stops.x[stop];
-      places[stop * 2 + 1] = stops.y[stop];
-    }
-    this.upload("place", places);
+    const next = interleave(curfews.last, curfews.overnight);
+    this.upload("place", interleave(stops.x, stops.y));
     this.upload("traffic", traffic);
-    this.upload("curfewBefore", new Float32Array(this.curfews ?? new Int32Array(stops.count)));
-    this.upload("curfew", new Float32Array(curfews));
-    this.curfews = curfews;
+    this.upload("curfewBefore", this.curfews ?? new Float32Array(next.length));
+    this.upload("curfew", next);
+    this.curfews = next;
     this.count = stops.count;
   }
 
@@ -157,4 +154,14 @@ export class Lights {
     program.read({ image: from.texture });
     this.gl.drawArrays(this.gl.TRIANGLES, 0, 3);
   }
+}
+
+/** 정류장마다 두 값을 나란히 놓는다. */
+function interleave(first: ArrayLike<number>, second: ArrayLike<number>): Float32Array {
+  const pairs = new Float32Array(first.length * 2);
+  for (let i = 0; i < first.length; i++) {
+    pairs[i * 2] = first[i];
+    pairs[i * 2 + 1] = second[i];
+  }
+  return pairs;
 }

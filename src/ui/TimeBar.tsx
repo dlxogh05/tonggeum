@@ -1,4 +1,5 @@
 import { useId, useMemo, type CSSProperties, type ReactNode } from "react";
+import type { Lit } from "../app/lit.ts";
 import { AMBER_LEFT, LAMP_LEFT } from "../map/glow.ts";
 import { DAWN, EVENING, formatTime, hours } from "../plan/clock.ts";
 import { Icon } from "./Icon.tsx";
@@ -8,8 +9,7 @@ interface Props {
   time: number;
   /** 지금이 밤이면 그 시각 */
   now: number | null;
-  /** 저녁부터 새벽까지 1분마다 켜져 있는 정류장 수 */
-  lit: Uint32Array | null;
+  lit: Lit | null;
   isPlaying: boolean;
   onChange(time: number): void;
   onPlay(): void;
@@ -25,11 +25,12 @@ const shareOfNight = (time: number) => (time - EVENING) / (DAWN - EVENING);
 
 /**
  * 저녁 아홉 시부터 새벽 다섯 시까지. 막대는 그 시각에 불이 켜진 곳의 수다.
- * 막대 색은 그때 막차가 끊기는 곳이 지금 지도에서 띠는 색이다.
+ * 막대 색은 그때 막차가 끊기는 곳이 지금 지도에서 띠는 색이고, 붉은 부분은 심야버스로만 갈 수 있는 곳이다.
  */
 export function TimeBar({ time, now, lit, isPlaying, onChange, onPlay, children }: Props) {
   const glow = useId();
-  const bars = useMemo(() => (lit ? drawBars(lit) : ""), [lit]);
+  const embers = useId();
+  const bars = useMemo(() => lit && { last: drawBars(lit.last, lit), overnight: drawBars(lit.overnight, lit) }, [lit]);
   const isNow = now !== null && Math.abs(now - time) < 60;
   return (
     <section className="time-bar" aria-label="시각">
@@ -61,7 +62,12 @@ export function TimeBar({ time, now, lit, isPlaying, onChange, onPlay, children 
             <stop offset={shareOfNight(time + AMBER_LEFT)} stopColor="var(--amber)" />
             <stop offset={shareOfNight(time + LAMP_LEFT)} stopColor="var(--lamp)" />
           </linearGradient>
-          <path d={bars} fill={`url(#${glow})`} />
+          <linearGradient id={embers} gradientUnits="userSpaceOnUse" x1="0" x2={BAR_COUNT}>
+            <stop offset={shareOfNight(time)} stopColor="var(--line)" />
+            <stop offset={shareOfNight(time)} stopColor="var(--ember)" />
+          </linearGradient>
+          <path d={bars?.overnight} fill={`url(#${embers})`} />
+          <path d={bars?.last} fill={`url(#${glow})`} />
         </svg>
         <input
           id="time"
@@ -86,10 +92,10 @@ export function TimeBar({ time, now, lit, isPlaying, onChange, onPlay, children 
   );
 }
 
-function drawBars(lit: Uint32Array): string {
-  const most = Math.max(lit[0], 1);
+function drawBars(counts: Uint32Array, { overnight }: Lit): string {
+  const most = Math.max(overnight[0], 1);
   return Array.from({ length: BAR_COUNT }, (_, i) => {
-    const height = lit[i * BAR_MINUTES] / most;
+    const height = counts[i * BAR_MINUTES] / most;
     return height > 0 ? `M${i + 0.18} 1V${(1 - height).toFixed(3)}h.64V1z` : "";
   }).join("");
 }

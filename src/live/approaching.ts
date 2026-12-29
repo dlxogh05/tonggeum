@@ -123,6 +123,8 @@ function placeBuses(ride: Ride, stops: Stops, { buses }: LiveBuses, at: number):
 
 /** 위치를 이만큼 새로 알려 오지 않은 열차는 어디 있는지 모른다고 본다. */
 const STALE = 10 * 60;
+/** 시각표보다 이만큼 넘게 앞서 있으면 다른 열차다. 역에 들어올 때 알려 오므로 떠나는 시각보다 3분쯤 이르기도 하다. */
+const TOO_EARLY = 5 * 60;
 /** 타는 곳에 닿은 지 이만큼 지난 열차는 떠났다고 본다. */
 const GONE = 60;
 
@@ -130,11 +132,20 @@ const GONE = 60;
 function placeTrains({ line, stops: route, trains: scheduled }: Ride, stops: Stops, { trains }: LiveTrains, at: number) {
   const isAt = (stop: number, seen: string) => isSameStation(line.name, stops.names[stop], seen);
   const positionOf = (train: LiveTrain, { approach }: Train) => approach.findIndex(({ stop }) => isAt(stop, train.at));
-  /** 시각표에 없는 번호면 행선지가 같고 지금쯤 거기를 지날 열차로 본다. 급행이면 타는 곳에 서는지 모르니 뺀다. */
+  /** 기점에서는 떠날 때까지 기다린다. */
+  const canBe = (train: LiveTrain, run: Train) => {
+    const position = positionOf(train, run);
+    return position <= 0 || run.approach[position].time - at <= TOO_EARLY;
+  };
+  /**
+   * 시각표에서 번호가 같은 열차. 그런 번호가 없거나 번호가 밀려 있으면(경의중앙선)
+   * 행선지가 같고 지금쯤 거기를 지날 열차로 본다. 급행이면 타는 곳에 서는지 모르니 뺀다.
+   */
   const findRun = (train: LiveTrain) => {
-    const own = scheduled.find(({ number }) => number === train.number);
+    const possible = scheduled.filter((run) => canBe(train, run));
+    const own = possible.find(({ number }) => number === train.number);
     if (own || train.isExpress || !isAt(route[1], train.towards)) return own;
-    const [nearest] = scheduled
+    const [nearest] = possible
       .filter(({ terminal }) => isAt(terminal, train.terminal))
       .map((run) => ({ run, position: positionOf(train, run) }))
       .filter(({ position }) => position >= 0)
