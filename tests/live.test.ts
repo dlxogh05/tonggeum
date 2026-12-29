@@ -183,6 +183,7 @@ const ride: Ride = {
   opensAt: hours(5),
   isLast: true,
   estimated: false,
+  slack: 0,
   approach: [0, 1, 2, 3, 4, 5].map((stop) => ({ stop, order: stop + 1 })),
   trains: []
 };

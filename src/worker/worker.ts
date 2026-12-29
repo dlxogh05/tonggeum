@@ -6,7 +6,7 @@ import { rankMeetings } from "../engine/meeting.ts";
 import { findDash, findFirstRoute, findShortcut } from "../engine/rescue.ts";
 import type { DayType } from "../network/format.ts";
 import { toPlane } from "../network/geo.ts";
-import { buildNetwork, type Network } from "../network/network.ts";
+import { buildNetwork, limitWalks, type Network } from "../network/network.ts";
 import { hours } from "../plan/clock.ts";
 import type { Input, Output, Question, TaskName, TaskRequest, TaskResponse } from "./messages.ts";
 
@@ -19,7 +19,7 @@ const tasks: { [T in TaskName]: (input: Input<T>) => Promise<Output<T>> } = {
     );
   },
   async findCurfews(question) {
-    const network = await openNetwork(question.day);
+    const network = await openNetwork(question.day, question.maxWalk);
     const everyone = curfewsOf(network, question);
     const { areas } = await loadData("places");
     return {
@@ -28,7 +28,7 @@ const tasks: { [T in TaskName]: (input: Input<T>) => Promise<Output<T>> } = {
     };
   },
   async findWays({ question, place, pace }) {
-    const network = await openNetwork(question.day);
+    const network = await openNetwork(question.day, question.maxWalk);
     return curfewsOf(network, question).map((curfews) => {
       const last = findLastRoutes(network, curfews, place);
       return {
@@ -38,12 +38,12 @@ const tasks: { [T in TaskName]: (input: Input<T>) => Promise<Output<T>> } = {
       };
     });
   },
-  async findDeparture({ trip: { day, place, home }, leave }) {
-    const network = await openNetwork(day);
+  async findDeparture({ trip: { day, maxWalk, place, home }, leave }) {
+    const network = await openNetwork(day, maxWalk);
     return show(network, findRoute(network, place, home, leave));
   },
-  async findSighted({ trip: { day, home }, sightings }) {
-    const network = await openNetwork(day);
+  async findSighted({ trip: { day, maxWalk, home }, sightings }) {
+    const network = await openNetwork(day, maxWalk);
     return new Map([...sightings].map(([i, { journey, seen }]) => [i, retime(network, journey, home, seen)]));
   },
   async findFallback({ trip: { day, place, home }, tomorrow, missedAt }) {
@@ -72,28 +72,32 @@ const show = (network: Network, route: Route | null | undefined) => (route ? toJ
 const soonest = (journeys: (Journey | null)[]) =>
   journeys.reduce((best, journey) => (journey && (!best || journey.arrive < best.arrive) ? journey : best), null);
 
-const networks = new Map<DayType, Promise<Network>>();
+const networks = new Map<string, Promise<Network>>();
 
-function openNetwork(day: DayType): Promise<Network> {
-  let network = networks.get(day);
+function openNetwork(day: DayType, maxWalk = Infinity): Promise<Network> {
+  const key = `${day} ${maxWalk}`;
+  let network = networks.get(key);
   if (!network) {
-    network = Promise.all([loadData("stops"), loadData(day)]).then(([stops, timetable]) =>
-      buildNetwork(stops, timetable)
-    );
-    networks.set(day, network);
+    network = maxWalk === Infinity ? readNetwork(day) : openNetwork(day).then((whole) => limitWalks(whole, maxWalk));
+    networks.set(key, network);
     // 받다가 끊겼으면 다음에 다시 받는다.
-    network.catch(() => networks.delete(day));
+    network.catch(() => networks.delete(key));
   }
   return network;
+}
+
+async function readNetwork(day: DayType): Promise<Network> {
+  const [stops, timetable] = await Promise.all([loadData("stops"), loadData(day)]);
+  return buildNetwork(stops, timetable);
 }
 
 /** 최근에 구한 집은 다시 계산하지 않는다. 친구를 한 명씩 넣고 빼는 동안 나머지 집은 그대로다. */
 const recent = new Map<string, Curfews>();
 const RECENT_LIMIT = 12;
 
-function curfewsOf(network: Network, { day, homes, deadline }: Question): Curfews[] {
+function curfewsOf(network: Network, { day, homes, deadline, maxWalk }: Question): Curfews[] {
   return homes.map((home) => {
-    const key = [day, deadline, home.x, home.y].join();
+    const key = [day, deadline, maxWalk, home.x, home.y].join();
     const curfews = recent.get(key) ?? findCurfews(network, home, deadline);
     recent.delete(key);
     recent.set(key, curfews);

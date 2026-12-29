@@ -3,14 +3,21 @@ import { EMPTY_PLAN, MAX_FRIENDS, type Home, type Plan } from "./plan.ts";
 
 const STORAGE_KEY = "tonggeum";
 
+export interface Opened {
+  plan: Plan;
+  /** 링크로 받은 만나는 곳 */
+  meetAt: Home | null;
+}
+
 /** 저장해 둔 내 집에, 링크로 받은 친구들 집을 합친다. */
-export function openPlan(): Plan {
+export function openPlan(): Opened {
   const saved = loadPlan();
   const received = readLink(location.hash);
-  if (!received) return saved;
+  if (!received) return { plan: saved, meetAt: null };
   history.replaceState(null, "", location.pathname + location.search);
-  const friends = received.homes.filter((home) => !saved.mine || !isSameHome(home, saved.mine));
-  return { ...saved, friends: friends.slice(0, MAX_FRIENDS), day: received.day, deadline: received.deadline };
+  const { homes, meetAt, ...conditions } = received;
+  const friends = homes.filter((home) => !saved.mine || !isSameHome(home, saved.mine)).slice(0, MAX_FRIENDS);
+  return { plan: { ...saved, ...conditions, friends }, meetAt };
 }
 
 export function savePlan(plan: Plan): void {

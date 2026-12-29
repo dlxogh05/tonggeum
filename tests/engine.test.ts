@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { curfewsAt, findCurfews, NEVER, type Curfews } from "../src/engine/curfew.ts";
-import { findRoute, retime, toJourney, type Journey, type Ride } from "../src/engine/journey.ts";
+import { findLastRoutes, findRoute, retime, toJourney, type Journey, type Ride } from "../src/engine/journey.ts";
+import { limitWalks } from "../src/network/network.ts";
 import { latestByBruteForce } from "./exhaustive.ts";
 import { createRandom, createRandomNetwork, randomPoint } from "./randomNetwork.ts";
 
@@ -19,6 +20,25 @@ describe("아무렇게나 만든 노선망 300개에서", () => {
       const found = latestOf(findCurfews(network, home, DEADLINE));
       expect(found, `씨앗 ${seed}`).toEqual(latestByBruteForce(network, home, DEADLINE));
     }
+  });
+
+  it("걷기 한도를 두면 그보다 오래 걷는 길만 뺀 답과 같다", () => {
+    const maxWalk = 7 * 60;
+    let earlier = 0;
+    for (const seed of seeds) {
+      const random = createRandom(seed);
+      const network = createRandomNetwork(random);
+      const home = randomPoint(random);
+      const place = randomPoint(random);
+      const limited = limitWalks(network, maxWalk);
+      const curfews = findCurfews(limited, home, DEADLINE);
+      expect(latestOf(curfews), `씨앗 ${seed}`).toEqual(latestByBruteForce(limited, home, DEADLINE));
+      const steps = findLastRoutes(limited, curfews, place).flatMap((route) => route.steps);
+      expect(steps.every((step) => step.mode === "board" || step.seconds <= maxWalk), `씨앗 ${seed}`).toBe(true);
+      const freely = findCurfews(network, home, DEADLINE).latest;
+      earlier += curfews.latest.filter((time, stop) => time < freely[stop]).length;
+    }
+    expect(earlier).toBeGreaterThan(300);
   });
 
   it("막차 시각에 나서면 마감 전에 집에 닿고, 1초라도 늦으면 못 닿는다", () => {

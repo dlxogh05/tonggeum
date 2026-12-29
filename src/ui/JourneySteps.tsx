@@ -104,19 +104,20 @@ interface RideStepProps {
 
 function RideStep({ ride, readyAt, stopNames, children }: RideStepProps) {
   const wait = ride.depart - readyAt;
+  const longest = ride.wait ?? (ride.slack > 0 ? wait + ride.slack : 0);
   const nameOf = (stop: number) => shortNameOf(stopNames[stop]);
   return (
     <div style={{ "--line-color": lineColors(ride.line).background } as CSSProperties}>
       <p className="board">
-        <time>{formatTime(ride.depart)}</time>
+        <Time at={ride.depart} isEstimated={ride.estimated && !ride.wait} />
         <strong>{nameOf(ride.stops[0])}</strong>
       </p>
       <p className="line">
         <LineBadge line={ride.line} /> {nameOf(ride.towards)} 방면{ride.isLast && <em>막차</em>}
       </p>
       <p className="detail">
-        {ride.wait
-          ? `길면 ${Math.round(ride.wait / 60)}분 기다려요 · `
+        {longest >= LONG_WAIT
+          ? `길면 ${formatDuration(longest)} 기다려요 · `
           : wait >= LONG_WAIT && `${formatDuration(wait)} 기다려요 · `}
         {ride.stops.length - 1}개 {ride.line.kind === "지하철" ? "역" : "정류장"}
       </p>

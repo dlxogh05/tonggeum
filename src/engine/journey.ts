@@ -1,9 +1,10 @@
 import type { Line } from "../network/format.ts";
-import { distance, type Point } from "../network/geo.ts";
-import { pointOf, walkSeconds, type Network } from "../network/network.ts";
+import type { Point } from "../network/geo.ts";
+import { pointOf, stopsNear, walkSeconds, type Network } from "../network/network.ts";
 import {
   curfewsAt,
   HOME_WALK_METERS,
+  isStroll,
   isWorthwhile,
   MAX_RIDES,
   NEVER,
@@ -59,6 +60,8 @@ export interface Ride {
   wait?: number;
   /** 정류장별 시각이 공개되지 않아 거리로 추정했다. */
   estimated: boolean;
+  /** 추정한 depart보다 이만큼(초)까지 늦게 올 수 있다. 시각을 알면 0 */
+  slack: number;
   /** 차가 타는 곳에 오기까지 지나는 정류장. 맨 뒤가 타는 곳이다. */
   approach: Approach[];
   /** 이 차 앞뒤로 다니는 같은 노선의 열차. 처음 타는 지하철에만 있다. */
@@ -102,7 +105,7 @@ export function findRoute(
 ): Route | null {
   const by = curfews?.deadline ?? Infinity;
   let atHome: Arrival | undefined;
-  if (distance(pointOf(network, place), home) <= HOME_WALK_METERS) {
+  if (isStroll(network, place, home)) {
     const seconds = walkSeconds(network, place, home);
     if (leave + seconds <= by) atHome = { time: leave + seconds, step: { mode: "walk", seconds } };
   }
@@ -126,7 +129,7 @@ export function findRoute(
 
 /** 집까지 걸어갈 만한 정류장과 걸리는 시간 */
 export function homeWalks(network: Network, home: Point): Map<number, number> {
-  return new Map(network.grid.within(home, HOME_WALK_METERS).map((stop) => [stop, walkSeconds(network, stop, home)]));
+  return new Map(stopsNear(network, home, HOME_WALK_METERS).map((stop) => [stop, walkSeconds(network, stop, home)]));
 }
 
 /**
@@ -202,7 +205,7 @@ export function retime(network: Network, { leave, legs }: Journey, home: Point, 
   const onward = findOnward(network, ride.stops.at(-1)!, home, seen.arrive);
   if (!onward) return null;
   const rest = toJourney(network, onward);
-  return { leave, arrive: rest.arrive, legs: [...legs.slice(0, first), { ...ride, ...seen, wait: undefined }, ...rest.legs] };
+  return { leave, arrive: rest.arrive, legs: [...legs.slice(0, first), { ...ride, ...seen, wait: undefined, slack: 0 }, ...rest.legs] };
 }
 
 /** time에 stop에서 내려 집까지 이어 가는 길 */
@@ -250,6 +253,7 @@ function toRide(network: Network, { pattern, trip, boardAt, alightAt }: Boarding
   const stops = patterns.stops.subarray(patterns.start[pattern], patterns.start[pattern + 1]);
   const turn = patterns.turn[pattern];
   const depart = departure(patterns, pattern, trip, boardAt);
+  const visit = patterns.start[pattern] + boardAt;
   const [first, last] = serviceHours(network, line, stops[boardAt], stops[alightAt]);
   const knowsTime = isExact(patterns, pattern, trip);
   return {
@@ -263,6 +267,7 @@ function toRide(network: Network, { pattern, trip, boardAt, alightAt }: Boarding
     isLast: depart === last,
     wait: knowsTime ? undefined : patterns.every[pattern],
     estimated: patterns.estimated[pattern] === 1,
+    slack: knowsTime ? patterns.alightAfter[visit] - patterns.boardAfter[visit] : 0,
     approach: approachTo(network, pattern, boardAt),
     trains: isFirst && line.kind === "지하철" ? trainsAround(network, line, stops[boardAt], stops[alightAt], depart) : []
   };

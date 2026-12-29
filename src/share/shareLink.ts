@@ -1,16 +1,19 @@
-/** 폰에서는 공유 창을 열고, 없으면 주소를 복사한다. */
-export async function shareLink(title: string, url: string): Promise<"shared" | "copied" | "canceled" | "failed"> {
+/** 폰에서는 공유 창을 열고, 없으면 보낼 말이나 주소를 복사한다. */
+export async function shareLink(
+  content: { text: string } | { title: string; url: string }
+): Promise<"shared" | "copied" | "canceled" | "failed"> {
   if (navigator.share && matchMedia("(pointer: coarse)").matches) {
     try {
-      await navigator.share({ title, url });
+      await navigator.share(content);
       return "shared";
     } catch {
       return "canceled";
     }
   }
-  const isCopied = await navigator.clipboard.writeText(url).then(
+  const text = "text" in content ? content.text : content.url;
+  const isCopied = await navigator.clipboard.writeText(text).then(
     () => true,
-    () => copyBySelecting(url)
+    () => copyBySelecting(text)
   );
   return isCopied ? "copied" : "failed";
 }

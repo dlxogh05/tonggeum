@@ -34,6 +34,16 @@ it("버스가 서지 않고 지나가는 다리나 나들목은 정류장으로 
   expect(stopsFile.names.filter((name) => /\((가상|경유|미정차|미경유|무정차|통과)/.test(name))).toEqual([]);
 });
 
+it("서울역은 어느 노선으로 와도 다른 노선으로 갈아탈 수 있다", () => {
+  const { walks, names, stationLines } = buildNetwork(stopsFile, read<TimetableFile>("weekday"));
+  const platforms = stationLines.flatMap((_, stop) => (names[stop] === "서울역" ? [stop] : []));
+  expect(platforms.map((stop) => stationLines[stop]).sort()).toEqual(["1호선", "4호선", "경의중앙선", "공항철도"]);
+  for (const stop of platforms) {
+    const near = [...walks.to.subarray(walks.start[stop], walks.start[stop + 1])];
+    expect(near).toEqual(expect.arrayContaining(platforms.filter((other) => other !== stop)));
+  }
+});
+
 /** 새로 받은 시각표가 이상하면 배포하기 전에 여기서 걸린다. */
 describe.each(dayTypes)("배포하는 자료, %s", (day) => {
   const network = buildNetwork(stopsFile, read<TimetableFile>(day));

@@ -18,6 +18,8 @@ export interface Network extends Stops {
   patterns: Patterns;
   visits: Visits;
   walks: Walks;
+  /** 한 번에 이보다 오래(초) 걷는 길은 찾지 않는다. */
+  maxWalk: number;
 }
 
 export interface Stops {
@@ -96,6 +98,8 @@ const DETOUR = 1.35;
 const STATION_ACCESS_SECONDS = 120;
 /** 갈아타려고 걷는 가장 먼 직선거리 */
 const TRANSFER_METERS = 400;
+/** 이름이 같은 지하철역끼리는 이만큼까지 걷는다. 서울역 경의중앙선과 공항철도는 435m 떨어져 있다. */
+const SAME_STATION_METERS = 500;
 
 export function buildNetwork(stopsFile: StopsFile, timetable: TimetableFile): Network {
   const stops = readStops(stopsFile);
@@ -105,8 +109,32 @@ export function buildNetwork(stopsFile: StopsFile, timetable: TimetableFile): Ne
     lines: timetable.lines,
     patterns,
     visits: indexVisits(patterns, stops.count),
-    walks: findTransfers(stops)
+    walks: findTransfers(stops),
+    maxWalk: Infinity
   };
+}
+
+/** 한 번에 maxWalk초까지만 걷는 노선망 */
+export function limitWalks(network: Network, maxWalk: number): Network {
+  const { walks, count } = network;
+  const start = new Int32Array(count + 1);
+  const to = new Int32Array(walks.to.length);
+  const seconds = new Int32Array(walks.to.length);
+  let kept = 0;
+  for (let stop = 0; stop < count; stop++) {
+    for (let w = walks.start[stop]; w < walks.start[stop + 1]; w++) {
+      if (walks.seconds[w] > maxWalk) continue;
+      to[kept] = walks.to[w];
+      seconds[kept++] = walks.seconds[w];
+    }
+    start[stop + 1] = kept;
+  }
+  return { ...network, walks: { start, to: to.slice(0, kept), seconds: seconds.slice(0, kept) }, maxWalk };
+}
+
+/** 직선으로 meters 안에 있으면서 걷기 한도도 넘지 않는 정류장 */
+export function stopsNear(network: Network, spot: Point, meters: number): number[] {
+  return network.grid.within(spot, meters).filter((stop) => walkSeconds(network, spot, stop) <= network.maxWalk);
 }
 
 export function readStops({ stationLines, names, district, districts, lat, lon }: StopsFile): Stops {
@@ -216,15 +244,17 @@ function indexVisits({ count, start, stops }: Patterns, stopCount: number): Visi
 }
 
 function findTransfers(stops: Stops): Walks {
-  const { count, x, y, grid } = stops;
+  const { count, x, y, grid, names, stationLines } = stops;
+  const isSameStation = (a: number, b: number) => Math.max(a, b) < stationLines.length && names[a] === names[b];
   const start = new Int32Array(count + 1);
   // 정류장마다 이웃이 열 곳쯤 된다. 모자라면 두 배로 늘린다.
   let to = new Int32Array(count * 10);
   let seconds = new Int32Array(count * 10);
   let found = 0;
   for (let stop = 0; stop < count; stop++) {
-    grid.forEachWithin(x[stop], y[stop], TRANSFER_METERS, (neighbor, meters) => {
-      if (neighbor === stop) return;
+    const reach = stop < stationLines.length ? SAME_STATION_METERS : TRANSFER_METERS;
+    grid.forEachWithin(x[stop], y[stop], reach, (neighbor, meters) => {
+      if (neighbor === stop || (meters > TRANSFER_METERS && !isSameStation(stop, neighbor))) return;
       if (found === to.length) {
         to = widen(to);
         seconds = widen(seconds);

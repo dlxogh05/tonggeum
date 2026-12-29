@@ -20,7 +20,8 @@ export function latestByBruteForce(network: Network, home: Point, deadline: numb
 
     let latest = NEVER;
     const toHome = walkSeconds(network, stop, home);
-    if (network.grid.within(home, HOME_WALK_METERS).includes(stop)) latest = deadline - toHome;
+    const isNearHome = network.grid.within(home, HOME_WALK_METERS).includes(stop);
+    if (isNearHome && toHome <= network.maxWalk) latest = deadline - toHome;
     if (rides > 0) {
       for (const time of boardingTimes(stop, rides)) latest = Math.max(latest, time);
       if (canWalk) {

@@ -73,4 +73,10 @@ describe("누른 곳의 이름", () => {
     expect(shortNameOf("홍대입구역.동교동")).toBe("홍대입구역");
     expect(shortNameOf("세종로(광화문)")).toBe("세종로");
   });
+
+  it("붙여 적은 정류장 이름은 띄어서 읽는다", () => {
+    expect(shortNameOf("지하철2호선강남역")).toBe("지하철 2호선 강남역");
+    expect(shortNameOf("동교동삼거리연희동방면")).toBe("동교동삼거리 연희동방면");
+    expect(shortNameOf("창동역1번출구(도봉방면)")).toBe("창동역1번출구");
+  });
 });

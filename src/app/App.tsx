@@ -5,9 +5,10 @@ import type { Scene } from "../map/mapView.ts";
 import { toPlane, type Point } from "../network/geo.ts";
 import { DAY_AFTER, EVENING, formatTime, hours } from "../plan/clock.ts";
 import { writeLink } from "../plan/link.ts";
+import { invitationTo, partingOf } from "../plan/parting.ts";
 import { homesOf, type Home, type Plan } from "../plan/plan.ts";
 import { openPlan, savePlan } from "../plan/savedPlan.ts";
-import { reminderFile, saveFile } from "../share/calendar.ts";
+import { REMIND_MINUTES, reminderFile, saveFile } from "../share/calendar.ts";
 import { shareLink } from "../share/shareLink.ts";
 import { AreaList } from "../ui/AreaList.tsx";
 import { Conditions } from "../ui/Conditions.tsx";
@@ -47,9 +48,10 @@ const REFRESH_MS = 15_000;
 export function App() {
   const { city, error } = useCityData();
   const tonight = useTonight(REFRESH_MS);
-  const [plan, setPlan] = useState(openPlan);
+  const [opened] = useState(openPlan);
+  const [plan, setPlan] = useState(opened.plan);
   const [asking, setAsking] = useState<"mine" | "friend" | null>(null);
-  const [picked, setPicked] = useState<Home | null>(null);
+  const [picked, setPicked] = useState(opened.meetAt);
   const [choice, setChoice] = useState(FIRST_CHOICE);
   /** 골라 본 시각. null이면 지금을 따라간다. */
   const [chosenTime, setChosenTime] = useState<number | null>(null);
@@ -74,8 +76,13 @@ export function App() {
   const leave = chosenTime ?? (now === null ? hours(23) : Math.ceil(now / 60) * 60);
 
   const question = useMemo(
-    () => ({ day, homes: homes.map((home) => home.place), deadline: plan.deadline ?? NO_DEADLINE }),
-    [day, homes, plan.deadline]
+    () => ({
+      day,
+      homes: homes.map((home) => home.place),
+      deadline: plan.deadline ?? NO_DEADLINE,
+      maxWalk: plan.maxWalk ?? Infinity
+    }),
+    [day, homes, plan.deadline, plan.maxWalk]
   );
   const curfews = useAnswer("findCurfews", question);
   const traffic = useAnswer(
@@ -165,7 +172,7 @@ export function App() {
   };
   const changePlan = (change: Partial<Plan>) => {
     setPlan({ ...plan, ...change });
-    setPicked(null);
+    setChoice({ ...choice, home: 0, option: 0 });
     setAsking(null);
   };
   const setMine = (home: Home) => {
@@ -179,14 +186,20 @@ export function App() {
   };
 
   const share = async () => {
-    const result = await shareLink("오늘 어디서 볼까?", writeLink(plan, location.origin + location.pathname));
-    if (result === "copied") setNotice("링크를 복사했어요. 친구가 열면 자기 집을 더할 수 있어요.");
+    const url = writeLink(plan, picked, location.origin + location.pathname);
+    const parting = everyone && partingOf(homes, everyone);
+    const text = picked && parting && `${invitationTo(picked.name, parting, homes.length > 1)}\n${url}`;
+    const result = await shareLink(text ? { text } : { title: "오늘 어디서 볼까?", url });
+    if (result === "copied") {
+      setNotice(`${text ? "해산할 시각과 " : ""}링크를 복사했어요. 친구가 열면 자기 집을 더할 수 있어요.`);
+    }
     if (result === "failed") setNotice("링크를 복사하지 못했어요. 다른 브라우저에서 열어 주세요.");
   };
   const remind = ({ leave, arrive }: Journey, home: Home) => {
     const at = new Date(tonight.midnight.getTime() + leave * 1000);
     const details = `${home.name} ${formatTime(arrive)} 도착`;
     saveFile(reminderFile({ title: `${picked!.name}에서 나설 시간`, details, at }));
+    setNotice(`달력 파일을 받았어요. 열어서 저장하면 나서기 ${REMIND_MINUTES}분 전에 울려요.`);
   };
   useEffect(() => {
     if (!notice) return;
@@ -213,9 +226,11 @@ export function App() {
                 onAddFriend={() => setAsking("friend")}
                 onRemoveFriend={(index) => changePlan({ friends: plan.friends.filter((_, i) => i !== index) })}
               />
-              <button type="button" className="icon-button" aria-label="친구에게 링크 보내기" onClick={share}>
-                <Icon name="send" />
-              </button>
+              {!picked && (
+                <button type="button" className="icon-button" aria-label="친구에게 링크 보내기" onClick={share}>
+                  <Icon name="send" />
+                </button>
+              )}
             </>
           )}
         </header>
@@ -267,7 +282,15 @@ export function App() {
             onChoose={setChoice}
             onChangeLeave={changeTime}
             onChangePace={(pace) => setPlan({ ...plan, pace })}
-            onSetHome={plan.mine ? undefined : () => setMine(picked)}
+            onSetHome={
+              plan.mine || picked === opened.meetAt
+                ? undefined
+                : () => {
+                    setMine(picked);
+                    setPicked(null);
+                  }
+            }
+            onShare={isSample ? undefined : share}
             onRemind={remind}
             onClose={() => setPicked(null)}
           />

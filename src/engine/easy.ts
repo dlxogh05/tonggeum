@@ -1,5 +1,5 @@
 import type { Point } from "../network/geo.ts";
-import { walkSeconds, type Network } from "../network/network.ts";
+import { stopsNear, walkSeconds, type Network } from "../network/network.ts";
 import { MAX_RIDES, PLACE_WALK_METERS, type Curfews } from "./curfew.ts";
 import { explore, unreached, walkOut, type Step } from "./explore.ts";
 import { homeWalks, postpone, replay, type Route } from "./journey.ts";
@@ -60,7 +60,7 @@ function findLightest(
 ): Route | null {
   const { patterns, walks } = network;
   const placeWalk = new Map(
-    network.grid.within(place, PLACE_WALK_METERS).map((stop) => [stop, walkSeconds(network, place, stop)])
+    stopsNear(network, place, PLACE_WALK_METERS).map((stop) => [stop, walkSeconds(network, place, stop)])
   );
   const soonest = soonestArrivals(network, curfews, place, latest - MAX_HEAD_START);
   let lightest: Rest | null = null;

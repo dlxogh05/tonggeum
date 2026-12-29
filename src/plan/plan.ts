@@ -15,11 +15,13 @@ export interface Plan {
   day: DayType | null;
   /** 집에 들어가야 하는 시각(초). null이면 막차로 들어가면 된다. */
   deadline: number | null;
+  /** 한 번에 걸을 수 있는 시간(초). null이면 집까지 30분쯤 걷는 길도 찾는다. */
+  maxWalk: number | null;
   /** 급할 때 1km를 몇 초에 뛰는지 */
   pace: number;
 }
 
-export const EMPTY_PLAN: Plan = { mine: null, friends: [], day: null, deadline: null, pace: 7.5 * 60 };
+export const EMPTY_PLAN: Plan = { mine: null, friends: [], day: null, deadline: null, maxWalk: null, pace: 7.5 * 60 };
 
 export const MAX_FRIENDS = 5;
 

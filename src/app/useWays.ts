@@ -43,7 +43,8 @@ export function useWays({ stops, question, tomorrow, place, choice, pace, now, l
   const ways = everyone?.[choice.home] ?? null;
 
   const home = question.homes[choice.home];
-  const trip = useMemo(() => place && { day: question.day, place, home }, [question.day, place, home]);
+  const { day, maxWalk } = question;
+  const trip = useMemo(() => place && { day, maxWalk, place, home }, [day, maxWalk, place, home]);
   const departure = useAnswer(
     "findDeparture",
     useMemo(() => trip && { trip, leave }, [trip, leave])

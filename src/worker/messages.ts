@@ -15,7 +15,7 @@ export interface Tasks {
   findDeparture(question: { trip: Trip; leave: number }): Journey | null;
   /** 처음 타는 차가 실제로 오는 시각을 알 때 다시 셈한 길. 갈아탈 차를 놓치면 null */
   findSighted(question: { trip: Trip; sightings: Map<number, Sighting> }): Map<number, Journey | null>;
-  /** 막차를 놓치고 missedAt부터 할 수 있는 것 */
+  /** 막차를 놓치고 missedAt부터 할 수 있는 것. 급할 때라 걷기 한도는 따지지 않는다. */
   findFallback(question: { trip: Trip; tomorrow: DayType; missedAt: number }): Fallback;
 }
 
@@ -24,10 +24,11 @@ export interface Question {
   homes: Point[];
   /** 집에 닿아야 하는 시각(초) */
   deadline: number;
+  /** 한 번에 이보다 오래(초) 걷는 길은 찾지 않는다. */
+  maxWalk: number;
 }
 
-export interface Trip {
-  day: DayType;
+export interface Trip extends Pick<Question, "day" | "maxWalk"> {
   place: Point;
   home: Point;
 }

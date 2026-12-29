@@ -2,12 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { distance, formatMeters, toPlane } from "../src/network/geo.ts";
 import { formatDuration, formatSeconds, formatTime, hours, tonightAt } from "../src/plan/clock.ts";
 import { readLink, writeLink } from "../src/plan/link.ts";
+import { invitationTo, partingOf } from "../src/plan/parting.ts";
 import { EMPTY_PLAN, type Home, type Plan } from "../src/plan/plan.ts";
 import { openPlan, savePlan } from "../src/plan/savedPlan.ts";
 
 const seohyeon: Home = { name: "서현역", place: toPlane({ lat: 37.385, lon: 127.1233 }) };
 const bupyeong: Home = { name: "부평역", place: toPlane({ lat: 37.4895, lon: 126.7245 }) };
 const suwon: Home = { name: "수원역", place: toPlane({ lat: 37.2659, lon: 127.0002 }) };
+const gangnam: Home = { name: "강남", place: toPlane({ lat: 37.498, lon: 127.0276 }) };
 
 describe("오늘 밤", () => {
   const at = (text: string) => tonightAt(new Date(`${text}+09:00`));
@@ -68,28 +70,47 @@ describe("약속 링크", () => {
   const read = (url: string) => readLink(new URL(url).hash);
 
   it("집과 조건이 그대로 돌아온다", () => {
-    const plan: Plan = { ...EMPTY_PLAN, mine: seohyeon, friends: [bupyeong], day: "saturday", deadline: hours(23) };
-    const received = read(writeLink(plan, base))!;
+    const conditions = { day: "saturday", deadline: hours(23), maxWalk: 10 * 60 } as const;
+    const received = read(writeLink({ ...EMPTY_PLAN, ...conditions, mine: seohyeon, friends: [bupyeong] }, null, base))!;
     expect(received.homes.map(({ name }) => name)).toEqual(["서현역", "부평역"]);
-    expect(received).toMatchObject({ day: "saturday", deadline: hours(23) });
+    expect(received).toMatchObject({ ...conditions, meetAt: null });
     received.homes.forEach(({ place }, i) => expect(distance(place, [seohyeon, bupyeong][i].place)).toBeLessThan(80));
   });
 
   it("집 위치는 서버로 가지 않는 # 뒤에만 적힌다", () => {
-    const { pathname, search, hash } = new URL(writeLink({ ...EMPTY_PLAN, mine: seohyeon }, base));
+    const { pathname, search, hash } = new URL(writeLink({ ...EMPTY_PLAN, mine: seohyeon }, null, base));
     expect(pathname + search).toBe("/");
     expect(hash).toContain("home=");
   });
 
   it("이름에 쉼표나 &가 있어도 된다", () => {
     const home = { ...seohyeon, name: "A&B, 101동" };
-    expect(read(writeLink({ ...EMPTY_PLAN, mine: home }, base))!.homes[0].name).toBe("A&B, 101동");
+    expect(read(writeLink({ ...EMPTY_PLAN, mine: home }, null, base))!.homes[0].name).toBe("A&B, 101동");
   });
 
   it("알아볼 수 없는 링크는 없는 것으로 친다", () => {
     expect(readLink("")).toBeNull();
     expect(readLink("#home=여기,저기,우리집")).toBeNull();
-    expect(readLink("#home=37.4,127.1,집&day=someday&until=-3")).toMatchObject({ day: null, deadline: null });
+    expect(readLink("#home=37.4,127.1,집&at=강남&day=someday&until=-3&walk=멀리")).toMatchObject({
+      meetAt: null,
+      day: null,
+      deadline: null,
+      maxWalk: null
+    });
+  });
+});
+
+describe("헤어질 시각", () => {
+  const homes = [seohyeon, bupyeong];
+  const leaving = (...times: number[]) => ({ last: times.map((leave) => ({ leave, arrive: leave, legs: [] })) });
+
+  it("막차가 가장 이른 집에 맞추고, 누구 하나라도 못 가면 없다", () => {
+    const parting = partingOf(homes, [leaving(hours(24.5), hours(23)), leaving(hours(24.25))]);
+    expect(parting).toEqual({ until: hours(24.25), first: bupyeong });
+    expect(invitationTo("강남", parting!, true)).toBe(
+      "강남에서 00:15에 해산하면 모두 막차로 집에 가요.\n먼저 일어날 사람: 부평역"
+    );
+    expect(partingOf(homes, [leaving(hours(24)), leaving()])).toBeNull();
   });
 });
 
@@ -107,21 +128,23 @@ describe("저장해 둔 약속", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("링크로 받은 집은 친구 집이 되고, 내 집은 두 번 들어가지 않는다", () => {
-    const sent = new URL(writeLink({ ...EMPTY_PLAN, mine: bupyeong, friends: [seohyeon, suwon] }, "https://example.com/"));
-    const plan = visit(sent.hash, { ...EMPTY_PLAN, mine: seohyeon });
+    const theirs = { ...EMPTY_PLAN, mine: bupyeong, friends: [seohyeon, suwon] };
+    const sent = new URL(writeLink(theirs, gangnam, "https://example.com/"));
+    const { plan, meetAt } = visit(sent.hash, { ...EMPTY_PLAN, mine: seohyeon });
     expect(plan.mine).toEqual(seohyeon);
     expect(plan.friends.map(({ name }) => name)).toEqual(["부평역", "수원역"]);
+    expect(meetAt?.name).toBe("강남");
     expect(history.replaceState).toHaveBeenCalledWith(null, "", "/");
   });
 
   it("링크가 없으면 지난번 그대로 연다", () => {
     const plan = { ...EMPTY_PLAN, mine: seohyeon, friends: [suwon], deadline: hours(24) };
-    expect(visit("", plan)).toEqual(plan);
+    expect(visit("", plan)).toEqual({ plan, meetAt: null });
     savePlan(EMPTY_PLAN);
-    expect(openPlan()).toEqual(EMPTY_PLAN);
+    expect(openPlan().plan).toEqual(EMPTY_PLAN);
   });
 
   it("저장된 것이 망가져 있으면 처음부터 시작한다", () => {
-    expect(visit("", "{망가짐")).toEqual(EMPTY_PLAN);
+    expect(visit("", "{망가짐").plan).toEqual(EMPTY_PLAN);
   });
 });

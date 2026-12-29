@@ -1,5 +1,5 @@
 import type { Point } from "../network/geo.ts";
-import { walkSeconds, type Network } from "../network/network.ts";
+import { stopsNear, walkSeconds, type Network } from "../network/network.ts";
 import { PLACE_WALK_METERS } from "./curfew.ts";
 import { arrival, nextTrip, NO_TRIP } from "./trips.ts";
 import { StopList, Sweep, type Service } from "./visits.ts";
@@ -39,7 +39,7 @@ export function setOut(
 
 /** leave에 place를 나서서 걸어 닿는 정류장 */
 export function walkOut(network: Network, place: Point, leave: number): Map<number, Arrival> {
-  return setOut(network.grid.within(place, PLACE_WALK_METERS), leave, (stop) => walkSeconds(network, place, stop));
+  return setOut(stopsNear(network, place, PLACE_WALK_METERS), leave, (stop) => walkSeconds(network, place, stop));
 }
 
 /** 정류장마다 가장 이른 시각을 적을 표. 아직 닿지 못한 곳은 다른 어떤 시각보다 늦다. */

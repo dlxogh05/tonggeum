@@ -1,5 +1,5 @@
 import { distance, type Point } from "../network/geo.ts";
-import { walkSeconds, type Network } from "../network/network.ts";
+import { pointOf, stopsNear, walkSeconds, type Network } from "../network/network.ts";
 import { lastTrip, latestTrip, NO_TRIP, readyTime } from "./trips.ts";
 import { StopList, Sweep } from "./visits.ts";
 
@@ -47,7 +47,7 @@ export function findCurfews(network: Network, home: Point, deadline: number): Cu
   const nowhere = new Int32Array(count).fill(NEVER);
   const onFoot = nowhere.slice();
   const improved = new StopList(count);
-  for (const stop of network.grid.within(home, HOME_WALK_METERS)) {
+  for (const stop of stopsNear(network, home, HOME_WALK_METERS)) {
     onFoot[stop] = deadline - walkSeconds(network, stop, home);
     improved.add(stop);
   }
@@ -107,12 +107,16 @@ export function findCurfews(network: Network, home: Point, deadline: number): Cu
   return { home, deadline, byRides, latest: bestLeave };
 }
 
+/** 차를 타지 않고 집까지 걸어갈 만한지. place는 정류장 번호여도 된다. */
+export const isStroll = (network: Network, place: number | Point, home: Point) =>
+  distance(pointOf(network, place), home) <= HOME_WALK_METERS && walkSeconds(network, place, home) <= network.maxWalk;
+
 /** 정류장이 아닌 곳에서 차를 0번, 1번, 2번, … 탈 때의 마지막 출발 시각 */
 export function curfewsAt(network: Network, { home, deadline, byRides }: Curfews, place: Point): number[] {
-  const nearby = network.grid.within(place, PLACE_WALK_METERS);
+  const nearby = stopsNear(network, place, PLACE_WALK_METERS);
   return byRides.map(({ boardBy }, rides) => {
     if (rides === 0) {
-      return distance(place, home) <= HOME_WALK_METERS ? deadline - walkSeconds(network, place, home) : NEVER;
+      return isStroll(network, place, home) ? deadline - walkSeconds(network, place, home) : NEVER;
     }
     let latest = NEVER;
     for (const stop of nearby) {

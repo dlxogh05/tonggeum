@@ -1,6 +1,6 @@
-import { distance, type Point } from "../network/geo.ts";
+import type { Point } from "../network/geo.ts";
 import { dashSeconds, walkMeters, walkSeconds, type Network } from "../network/network.ts";
-import { HOME_WALK_METERS, MAX_RIDES, NEVER, type Curfews } from "./curfew.ts";
+import { isStroll, MAX_RIDES, NEVER, type Curfews } from "./curfew.ts";
 import { explore, setOut, stepsTo, walkOut, type Arrival } from "./explore.ts";
 import { findRoute, postpone, type Route } from "./journey.ts";
 
@@ -10,7 +10,7 @@ const DASH_METERS = 1500;
 /** 첫 차까지 뛰어갈 때의 막차 길. pace는 1km를 몇 초에 뛰는지 */
 export function findDash(network: Network, curfews: Curfews, place: Point, pace: number): Route | null {
   const { home } = curfews;
-  if (distance(place, home) <= HOME_WALK_METERS) return null;
+  if (isStroll(network, place, home)) return null;
   const stops = network.grid.within(place, DASH_METERS);
   const dash = (stop: number) =>
     Math.min(dashSeconds(network, place, stop, pace), walkSeconds(network, place, stop));

@@ -1,4 +1,3 @@
-import { NEVER } from "../engine/curfew.ts";
 import type { Journey } from "../engine/journey.ts";
 import type { Live } from "../live/approaching.ts";
 import { glowOf } from "../map/glow.ts";
@@ -6,7 +5,9 @@ import { formatMeters, type Point } from "../network/geo.ts";
 import type { Stops } from "../network/network.ts";
 import { shortNameOf } from "../places/gazetteer.ts";
 import { DAWN, formatDuration, formatTime, hours } from "../plan/clock.ts";
+import { partingOf } from "../plan/parting.ts";
 import type { Home } from "../plan/plan.ts";
+import { REMIND_MINUTES } from "../share/calendar.ts";
 import type { Ways } from "../worker/messages.ts";
 import { Countdown } from "./Countdown.tsx";
 import { DashAdvice } from "./DashAdvice.tsx";
@@ -65,13 +66,15 @@ interface Props {
   onChangeLeave(leave: number | null): void;
   onChangePace(pace: number): void;
   onSetHome?(): void;
+  /** 언제 해산할지 친구에게 보낸다. */
+  onShare?(): void;
   onRemind(journey: Journey, home: Home): void;
   onClose(): void;
 }
 
 /** 지도에서 누른 곳. 언제까지 있을 수 있고 어떻게 돌아가는지 */
 export function PlaceCard(props: Props) {
-  const { name, homes, everyone, options, onSetHome, onClose } = props;
+  const { name, homes, everyone, options, onSetHome, onShare, onClose } = props;
   const last = options.last?.[0];
   const latest = last?.isBroken ? undefined : last?.journey;
   return (
@@ -81,6 +84,11 @@ export function PlaceCard(props: Props) {
         {onSetHome && (
           <button type="button" className="pill-button" onClick={onSetHome}>
             <Icon name="house" /> 여기가 내 집
+          </button>
+        )}
+        {onShare && (
+          <button type="button" className="icon-button" aria-label="친구에게 보내기" onClick={onShare}>
+            <Icon name="send" />
           </button>
         )}
         <button type="button" className="icon-button" aria-label="닫기" onClick={onClose}>
@@ -102,18 +110,18 @@ export function PlaceCard(props: Props) {
 
 /** 여럿이면 다 같이 언제까지 있을 수 있는지와, 집마다의 막차 */
 function Everyone({ everyone, homes, time, choice, now, onChoose }: Props & { everyone: readonly Ways[] }) {
-  const until = Math.min(...everyone.map(({ last }) => last[0]?.leave ?? NEVER));
+  const parting = partingOf(homes, everyone);
   return (
     <>
-      {until === NEVER ? (
-        <p className="verdict">집까지 가는 차를 찾지 못한 사람이 있어요.</p>
-      ) : (
+      {parting ? (
         <p className="verdict">
-          <strong style={{ color: glowOf(until - time) }}>
-            <time>{formatTime(until)}</time>까지
+          <strong style={{ color: glowOf(parting.until - time) }}>
+            <time>{formatTime(parting.until)}</time>까지
           </strong>
-          {now !== null && <Countdown until={until} />}
+          {now !== null && <Countdown until={parting.until} />}
         </p>
+      ) : (
+        <p className="verdict">집까지 가는 차를 찾지 못한 사람이 있어요.</p>
       )}
       <ul className="homes">
         {homes.map(({ name }, i) => {
@@ -122,7 +130,10 @@ function Everyone({ everyone, homes, time, choice, now, onChoose }: Props & { ev
             <li key={`${name}${i}`}>
               <button type="button" aria-pressed={i === choice.home} onClick={() => onChoose({ ...choice, home: i })}>
                 {name}
-                <time>{leave === undefined ? "못 감" : formatTime(leave)}</time>
+                <span>
+                  <time>{leave === undefined ? "못 감" : formatTime(leave)}</time>
+                  {homes[i] === parting?.first && " 먼저 일어나요"}
+                </span>
               </button>
             </li>
           );
@@ -205,15 +216,17 @@ function WayPicker(props: WayProps) {
           stopNames={stops?.names ?? []}
           live={option.live}
           onShowLive={onShowLive}
-          onRemind={
-            ["easy", "last", "next"].includes(option.kind) && !option.isBroken
-              ? () => onRemind(option.journey, home)
-              : undefined
-          }
+          onRemind={canRemind(option, now) ? () => onRemind(option.journey, home) : undefined}
         />
       )}
     </>
   );
+}
+
+/** 오늘 밤에 나설 길이고, 알림이 울릴 때가 아직 지나지 않았는지 */
+function canRemind({ kind, journey, isBroken }: Option, now: number | null): boolean {
+  if (now === null || isBroken || !["easy", "last", "next"].includes(kind)) return false;
+  return journey.leave - now > REMIND_MINUTES * 60;
 }
 
 /** 방법 하나와, 그렇게 가면 언제까지 나서야 하는지 */

@@ -1,4 +1,7 @@
-/** 나설 시간을 달력에 넣는 파일. 15분 전에 울린다. */
+/** 나서기 몇 분 전에 울릴지 */
+export const REMIND_MINUTES = 15;
+
+/** 나설 시간을 달력에 넣는 파일 */
 export function reminderFile({ title, details, at }: { title: string; details: string; at: Date }): File {
   const stamp = (date: Date) => date.toISOString().replace(/[-:]|\.\d+/g, "");
   const escape = (text: string) => text.replace(/[\\;,]/g, "\\$&").replace(/\n/g, "\\n");
@@ -16,7 +19,7 @@ export function reminderFile({ title, details, at }: { title: string; details: s
     "BEGIN:VALARM",
     "ACTION:DISPLAY",
     `DESCRIPTION:${escape(title)}`,
-    "TRIGGER:-PT15M",
+    `TRIGGER:-PT${REMIND_MINUTES}M`,
     "END:VALARM",
     "END:VEVENT",
     "END:VCALENDAR"

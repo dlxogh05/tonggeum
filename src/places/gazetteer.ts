@@ -110,7 +110,8 @@ function joinTransfers(stations: Entry[]): Entry[] {
   return [...byName.values()].flat();
 }
 
-/** 버스 정류장은 "이름.다른 이름.또 다른 이름"으로 적혀 있곤 하다. */
+/** 버스 정류장은 "이름.다른 이름.또 다른 이름"으로, 더러는 "지하철2호선강남역"처럼 붙여서 적혀 있다. */
 export function shortNameOf(name: string): string {
-  return name.split(/[.·,(]/)[0].trim() || name;
+  const first = name.split(/[.·,(]/)[0].trim() || name;
+  return first.replace(/^지하철(\d호선)/, "지하철 $1 ").replace(/(거리)([^ ]+방면)$/, "$1 $2");
 }
