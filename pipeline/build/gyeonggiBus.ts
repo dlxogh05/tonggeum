@@ -71,7 +71,7 @@ const toStop = (row: Row): Stop => ({
  * 전체 시간을 이렇게 맞추면 중간 정류장 시각의 92%가 추정의 0.85~1.25배 안에 든다(서울버스로 잰 값).
  */
 function measurePace(route: Row, upStops: Stop[]): number | null {
-  if (upStops.length < 2) return null;
+  if (upStops.length < 2 || isBlank(route.downFirstTime, route.downLastTime)) return null;
   const guess = estimateMinutes(upStops).at(-1)!;
   const gaps = [
     (parseFirst(route.downFirstTime) ?? 0) - (parseFirst(route.upFirstTime) ?? 0),
@@ -118,12 +118,15 @@ interface Hours {
   every: number;
 }
 
-/** 첫차와 막차가 모두 00:00이거나, 배차가 없는데 막차만 00:00인 것은 자정이 아니라 빈칸이다. */
+/** 첫차와 막차가 모두 00:00인 것은 자정이 아니라 빈칸이다. */
+const isBlank = (firstTime: string, lastTime: string) => firstTime === "00:00" && lastTime === "00:00";
+
+/** 배차가 없으면 끝을 모르는 것이라 막차가 00:00이어도 읽지 않는다. */
 function readHours(route: Row, day: DayType, direction: "up" | "down"): Hours | null {
   const prefix = prefixOf(route, day);
   const column = (name: string) => route[prefix ? prefix + name[0].toUpperCase() + name.slice(1) : name];
   const [firstTime, lastTime] = [column(`${direction}FirstTime`), column(`${direction}LastTime`)];
-  if (firstTime === "00:00" && lastTime === "00:00") return null;
+  if (isBlank(firstTime, lastTime)) return null;
   const first = parseFirst(firstTime);
   const last = parseLast(lastTime);
   const every = Number(column("npeekAlloc")) || Number(column("peekAlloc")) || 0;

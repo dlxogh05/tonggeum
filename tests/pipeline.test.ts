@@ -217,7 +217,8 @@ describe("경기 버스의 요일과 방향", () => {
 
   it("돌아오는 시각이 비었거나 00:00뿐이면, 나갔다가 돌아올 때까지를 한 번의 운행으로 잇는다", async () => {
     const dir = await mkdtemp(join(tmpdir(), "tonggeum-"));
-    const up = { routeTypeCd: "30", upFirstTime: "06:00", upLastTime: "23:30", npeekAlloc: "10" };
+    // 막차가 자정 15분 전이라, 00:00을 돌아오는 막차로 읽으면 편도가 15분인 줄 안다.
+    const up = { routeTypeCd: "30", upFirstTime: "06:00", upLastTime: "23:45", npeekAlloc: "10" };
     const routes = [
       { ...up, routeId: "1", routeName: "빈칸" },
       { ...up, routeId: "2", routeName: "자정", downFirstTime: "00:00", downLastTime: "00:00" },
@@ -239,11 +240,12 @@ describe("경기 버스의 요일과 방향", () => {
     const { frequencies } = await buildGyeonggiBus(dir);
     await rm(dir, { recursive: true });
     expect(frequencies.map(({ line, stops, turn, last }) => ({ line, stops: stops.join(""), turn, last }))).toEqual([
-      { line: "빈칸", stops: "0123", turn: 1, last: 23 * 60 + 30 },
-      { line: "자정", stops: "0123", turn: 1, last: 23 * 60 + 30 },
-      { line: "따로", stops: "01", turn: undefined, last: 23 * 60 + 30 },
+      { line: "빈칸", stops: "0123", turn: 1, last: 23 * 60 + 45 },
+      { line: "자정", stops: "0123", turn: 1, last: 23 * 60 + 45 },
+      { line: "따로", stops: "01", turn: undefined, last: 23 * 60 + 45 },
       { line: "따로", stops: "23", turn: undefined, last: 23 * 60 + 50 }
     ]);
+    expect(frequencies[1].minutes).toEqual(frequencies[0].minutes);
   });
 
   it("토요일 칸만 빈 마을버스는 토요일에도 일요일 시각으로 다닌다", async () => {
