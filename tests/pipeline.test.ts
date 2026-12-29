@@ -248,6 +248,30 @@ describe("경기 버스의 요일과 방향", () => {
     expect(frequencies[1].minutes).toEqual(frequencies[0].minutes);
   });
 
+  it("배차를 모르는 노선은 시각을 아는 첫차와 막차만 싣는다", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "tonggeum-"));
+    const night = { routeTypeCd: "11", upFirstTime: "00:00", upLastTime: "01:00", npeekAlloc: "0" };
+    const routes = [
+      { ...night, routeId: "1", routeName: "심야" },
+      { ...night, routeId: "2", routeName: "막차 모름", upFirstTime: "00:30", upLastTime: "00:00" },
+      { ...night, routeId: "3", routeName: "막차 빈칸", upFirstTime: "07:55", upLastTime: "" },
+      { ...night, routeId: "4", routeName: "시각 모름", upFirstTime: "" }
+    ];
+    const stops = [0, 1].map((i) => ({ staOrder: `${i + 1}`, stationId: `${i}`, stationName: `${i}`, x: "127", y: `37.${i}` }));
+    await writeFile(join(dir, "route.txt"), table(routes));
+    await writeFile(
+      join(dir, "routestation.txt"),
+      table(routes.flatMap(({ routeId }) => stops.map((stop) => ({ ...stop, routeId, upDown: "상행" }))))
+    );
+    const { frequencies } = await buildGyeonggiBus(dir);
+    await rm(dir, { recursive: true });
+    expect(frequencies.map(({ line, first, last, every }) => ({ line, first, last, every }))).toEqual([
+      { line: "심야", first: 24 * 60, last: 25 * 60, every: 0 },
+      { line: "막차 모름", first: 24 * 60 + 30, last: 24 * 60 + 30, every: 0 },
+      { line: "막차 빈칸", first: 7 * 60 + 55, last: 7 * 60 + 55, every: 0 }
+    ]);
+  });
+
   it("토요일 칸만 빈 마을버스는 토요일에도 일요일 시각으로 다닌다", async () => {
     const dir = await mkdtemp(join(tmpdir(), "tonggeum-"));
     const weekday = { routeTypeCd: "30", upFirstTime: "06:00", upLastTime: "23:30", npeekAlloc: "10" };

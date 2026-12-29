@@ -19,6 +19,9 @@ const KINDS: Record<string, LineKind> = {
   "30": "마을"
 };
 
+/** 미리 예약해야 타는 버스와 새벽 3시에 한 번 나오는 출근 버스(100출). 뒤엣것은 밤에 막차로 잘못 잡힌다. */
+const LEFT_OUT = /예약|출$/;
+
 /** 요일마다 열 이름 앞에 붙는 말 */
 const DAY_PREFIX: Record<DayType, string> = { weekday: "", saturday: "sat", holiday: "sun" };
 
@@ -40,7 +43,7 @@ export async function buildGyeonggiBus(dir: string): Promise<Schedule> {
 
   for (const route of routes) {
     const kind = KINDS[route.routeTypeCd];
-    if (!kind || route.routeName.includes("예약")) continue;
+    if (!kind || LEFT_OUT.test(route.routeName)) continue;
     const [out, back] = [rowsOf(route, "상행"), rowsOf(route, "하행")];
     const pace = measurePace(route, out.map(toStop)) ?? TYPICAL_PACE[kind] ?? 1;
     // 하행 시각이 비어 있으면 회차 지점까지 간 차가 그대로 돌아온다고 보고, 나갔다가 돌아올 때까지를 한 번의 운행으로 잇는다.
@@ -118,18 +121,22 @@ interface Hours {
   every: number;
 }
 
-/** 첫차와 막차가 모두 00:00인 것은 자정이 아니라 빈칸이다. */
-const isBlank = (firstTime: string, lastTime: string) => firstTime === "00:00" && lastTime === "00:00";
+/** 첫차가 00:00이고 막차도 00:00이거나 비었으면 자정이 아니라 빈칸이다. */
+const isBlank = (firstTime: string, lastTime: string) => firstTime === "00:00" && ["", "00:00"].includes(lastTime);
 
-/** 배차가 없으면 끝을 모르는 것이라 막차가 00:00이어도 읽지 않는다. */
+/**
+ * 배차가 비어 있는 노선은 하루에 몇 번만 다닌다. 강남과 잠실에서 새벽에 떠나는 심야버스도 그렇다.
+ * 시각을 아는 첫차와 막차만 싣는다(every 0). 그런 노선의 막차가 비었거나 00:00이면 모르는 것이라 첫차 한 대만 싣는다.
+ */
 function readHours(route: Row, day: DayType, direction: "up" | "down"): Hours | null {
   const prefix = prefixOf(route, day);
   const column = (name: string) => route[prefix ? prefix + name[0].toUpperCase() + name.slice(1) : name];
   const [firstTime, lastTime] = [column(`${direction}FirstTime`), column(`${direction}LastTime`)];
   if (isBlank(firstTime, lastTime)) return null;
-  const first = parseFirst(firstTime);
-  const last = parseLast(lastTime);
   const every = Number(column("npeekAlloc")) || Number(column("peekAlloc")) || 0;
-  if (first === null || last === null || every === 0 || last < first) return null;
+  const isFirstOnly = every === 0 && ["", "00:00", firstTime].includes(lastTime);
+  const first = parseFirst(firstTime);
+  const last = isFirstOnly ? first : parseLast(lastTime);
+  if (first === null || last === null || last < first) return null;
   return { first, last, every };
 }

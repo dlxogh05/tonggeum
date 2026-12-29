@@ -5,7 +5,7 @@ import type { Patterns } from "../network/network.ts";
  * 시각표가 있으면 몇 번째 차인지, 배차간격만 알면 첫 정류장을 떠나는 시각이다.
  *
  * 배차간격만 아는 버스는 첫차와 막차 시각만 정확하다. 그 사이에는 언제 올지 모르므로,
- * 눈앞에서 한 대를 놓치고 다음 차를 끝까지 기다린 경우로 센다.
+ * 눈앞에서 한 대를 놓치고 다음 차를 끝까지 기다린 경우로 센다. 배차간격도 모르면(every 0) 첫차와 막차만 다니는 것으로 센다.
  */
 export const NO_TRIP = -1;
 
@@ -20,8 +20,8 @@ export function latestTrip(patterns: Patterns, pattern: number, position: number
   const { first, last, every, lag } = patterns;
   const start = deadline - patterns.alightAfter[patterns.start[pattern] + position];
   if (start - lag[pattern] >= last[pattern]) return last[pattern];
-  if (every[pattern] === 0 || start - lag[pattern] < first[pattern]) return NO_TRIP;
-  return Math.max(start - every[pattern], first[pattern]);
+  if (start - lag[pattern] < first[pattern]) return NO_TRIP;
+  return every[pattern] === 0 ? first[pattern] : Math.max(start - every[pattern], first[pattern]);
 }
 
 /** time에 position에 서 있으면 타게 되는 차 */
@@ -34,8 +34,8 @@ export function nextTrip(patterns: Patterns, pattern: number, position: number, 
   const { first, last, every, lag } = patterns;
   const ready = boardable - patterns.boardAfter[patterns.start[pattern] + position];
   if (ready > last[pattern]) return NO_TRIP;
-  if (every[pattern] === 0) return last[pattern];
   if (ready <= first[pattern]) return first[pattern];
+  if (every[pattern] === 0) return last[pattern];
   return ready + every[pattern] >= last[pattern] + lag[pattern] ? last[pattern] : ready;
 }
 
