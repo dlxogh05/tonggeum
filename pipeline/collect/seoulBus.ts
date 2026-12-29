@@ -11,7 +11,8 @@ export interface SeoulBusRoute {
   routeType: string;
   /** 배차간격(분) */
   term: string;
-  /** 기점 막차 "20261228041000" */
+  /** 기점 첫차와 막차 "20261228041000" */
+  firstBusTm: string;
   lastBusTm: string;
 }
 

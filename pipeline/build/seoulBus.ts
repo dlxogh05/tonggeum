@@ -72,7 +72,9 @@ function toPatterns(route: SeoulBusRoute, kind: LineKind, rows: SeoulBusStop[]):
 function traceHalf(route: SeoulBusRoute, kind: LineKind, rows: SeoulBusStop[]): FrequencySchedule | null {
   const expected = estimateMinutes(rows.map(toStop));
   const first = traceRun(rows.map((row) => parseFirst(row.beginTm)), expected);
-  const last = kind === "심야" ? lastNightBus(route, first) : traceRun(rows.map((row) => parseLast(row.lastTm)), expected);
+  // 8146처럼 첫차도 막차도 그날 새벽인 버스가 있다. 노선 정보의 두 시각이 같은 날이면 막차를 다음 날로 넘기지 않는다.
+  const parse = route.firstBusTm.slice(0, 8) === route.lastBusTm.slice(0, 8) ? parseFirst : parseLast;
+  const last = kind === "심야" ? lastNightBus(route, first) : traceRun(rows.map((row) => parse(row.lastTm)), expected);
   if (!last) return null;
   return {
     line: route.busRouteNm,
