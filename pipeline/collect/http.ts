@@ -9,7 +9,7 @@ interface FetchOptions extends RequestInit {
   verify?: (text: string) => void;
 }
 
-/** 공공 API는 바쁠 때 5xx나 "세션이 없다"는 응답을 준다. 잠깐 쉬었다가 다시 부른다. */
+/** 공공 API는 바쁠 때 5xx나 "세션이 없다"는 응답을 준다. 10초 넘게 그러기도 해서, 두 배씩 더 쉬었다가 다시 부른다. */
 export async function fetchText(url: string | URL, { verify, ...init }: FetchOptions = {}): Promise<string> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= RETRIES; attempt++) {
@@ -21,7 +21,7 @@ export async function fetchText(url: string | URL, { verify, ...init }: FetchOpt
       return text;
     } catch (error) {
       lastError = error;
-      await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
+      await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
     }
   }
   // 주소에는 인증키가 들어 있으므로 호스트만 남긴다.
