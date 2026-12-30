@@ -7,7 +7,7 @@ import { DAY_AFTER, EVENING, formatTime, hours } from "../plan/clock.ts";
 import { writeLink } from "../plan/link.ts";
 import { invitationTo, partingOf } from "../plan/parting.ts";
 import { homesOf, type Home, type Plan } from "../plan/plan.ts";
-import { openPlan, savePlan } from "../plan/savedPlan.ts";
+import { savePlan, type Opened } from "../plan/savedPlan.ts";
 import { REMIND_MINUTES, reminderFile, saveFile } from "../share/calendar.ts";
 import { shareLink } from "../share/shareLink.ts";
 import { AreaList } from "../ui/AreaList.tsx";
@@ -45,10 +45,9 @@ const FIRST_CHOICE: Choice = { home: 0, way: null, option: 0 };
 /** 지도에 비치는 시각은 이만큼마다 새로 고친다. */
 const REFRESH_MS = 15_000;
 
-export function App() {
+export function App({ opened }: { opened: Opened }) {
   const { city, error } = useCityData();
   const tonight = useTonight(REFRESH_MS);
-  const [opened] = useState(openPlan);
   const [plan, setPlan] = useState(opened.plan);
   const [asking, setAsking] = useState<"mine" | "friend" | null>(null);
   const [picked, setPicked] = useState(opened.meetAt);

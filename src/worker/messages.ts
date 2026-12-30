@@ -6,6 +6,8 @@ import type { ServiceDay } from "../plan/clock.ts";
 
 /** 화면이 계산 작업자에게 시킬 수 있는 일 */
 export interface Tasks {
+  /** 그날의 시각표를 펼치기 시작한다. 다 펼칠 때까지 기다리지 않고 바로 답한다. */
+  prepare(question: { day: ServiceDay }): void;
   /** 그날의 시각표를 펼쳐 두고, 정류장마다 노선이 얼마나 많은지(0~1) 알려 준다. */
   openTimetable(question: { day: ServiceDay }): Float32Array;
   /** 집마다 막차 시각과, 심야버스까지 탈 때의 시각을 구한다. 여러 집이면 정류장마다 가장 이른 시각을 남긴다. */

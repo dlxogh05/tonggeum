@@ -11,6 +11,9 @@ import { hours, type ServiceDay } from "../plan/clock.ts";
 import type { Input, Output, Question, TaskName, TaskRequest, TaskResponse } from "./messages.ts";
 
 const tasks: { [T in TaskName]: (input: Input<T>) => Promise<Output<T>> } = {
+  async prepare({ day }) {
+    openNetwork(day);
+  },
   async openTimetable({ day }) {
     const { visits, count } = await openNetwork(day);
     // 노선이 64개쯤 지나면 가장 붐비는 정류장으로 본다.
