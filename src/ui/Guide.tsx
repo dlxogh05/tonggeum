@@ -329,7 +329,7 @@ function Until({ arrival, time, label, isGone, every, children }: UntilProps) {
   return (
     <div className="until">
       <p>{label}</p>
-      <p className="clock" role="timer">
+      <p className="clock" role="timer" data-long={(left !== null && left >= hours(1)) || undefined}>
         {isGone ? "끝" : left === null ? `${formatDuration(every ?? 0)}마다` : left > 0 ? formatClock(left) : left > -30 ? "지금" : "지나감"}
       </p>
       {children}

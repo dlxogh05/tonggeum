@@ -78,6 +78,24 @@ describe("실시간 정보를 묻는 서버 함수", () => {
     });
   });
 
+  it("서울 버스가 회차 지점을 돌기 전이면, 한 바퀴를 더 도는 시간이 적혀 있어 언제 올지 모르는 것으로 본다", async () => {
+    const row = (staOrd: string, traTime1: string, arrmsg1: string) => ({ staOrd, vehId1: "11", traTime1, arrmsg1, vehId2: "0", traTime2: "0", arrmsg2: arrmsg1 });
+    answerWith({
+      getArrInfoByRouteAll: {
+        msgHeader: { headerCd: "0" },
+        msgBody: { itemList: [row("30", "4390", "회차대기"), row("31", "4450", "회차대기"), row("32", "60", "1분후"), row("33", "150", "2분30초후")] }
+      },
+      getBusPosByRtid: {
+        msgHeader: { headerCd: "0" },
+        msgBody: { itemList: [{ vehId: "11", sectOrd: "28", gpsX: "127.03", gpsY: "37.5", isrunyn: "1", islastyn: "1", dataTm: "20261229002018" }] }
+      }
+    });
+    const { body } = await ask("route=S100100025&stop=30&to=33");
+    expect(body.buses).toMatchObject([{ id: "11", order: 28, seconds: null, isLast: true }]);
+    // 세 구간 가운데 하나는 앞뒤의 셈이 달라 모르는 것으로 친다.
+    expect(body.aboard).toBeNull();
+  });
+
   it("서울 버스는 내리는 곳까지 지금 얼마나 걸리는지 이웃한 정류장의 도착 시각으로 셈한다", async () => {
     const at = (staOrd: number, [vehId1, traTime1]: [string, number], [vehId2, traTime2]: [string, number] = ["0", 0]) => ({
       staOrd: `${staOrd}`, vehId1, traTime1: `${traTime1}`, vehId2, traTime2: `${traTime2}`

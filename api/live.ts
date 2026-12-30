@@ -57,7 +57,9 @@ const busesTo: Record<Region, (route: string, stop: number, to: number) => Promi
       askSeoul("buspos/getBusPosByRtid", { busRouteId })
     ]);
     const here = arrivals.find(({ staOrd }) => Number(staOrd) === stop);
-    const seconds = new Map(here && [1, 2].map((n) => [here[`vehId${n}`], Number(here[`traTime${n}`]) - ageOf(here.mkTm)]));
+    const seconds = new Map(
+      here && [1, 2].filter((n) => !isTurning(here, n)).map((n) => [here[`vehId${n}`], Number(here[`traTime${n}`]) - ageOf(here.mkTm)])
+    );
     const buses = positions
       .filter(({ isrunyn, dataTm }) => isrunyn !== "0" && ageOf(dataTm) < STALE_SECONDS)
       .filter(({ sectOrd }) => isComing(Number(sectOrd), stop))
@@ -126,18 +128,24 @@ const busesTo: Record<Region, (route: string, stop: number, to: number) => Promi
   }
 };
 
+/** 회차 지점을 아직 돌지 않은 차인지. 그 뒤 정류장에는 한 바퀴를 더 도는 시간이 적혀 있어, 언제 올지 모르는 것으로 본다. */
+const isTurning = (row: Row, n: number) => row[`arrmsg${n}`] === "회차대기";
+
 /** 이보다 많은 구간을 알 때만 나머지도 그만큼 걸린다고 본다. */
 const KNOWN_ENOUGH = 0.8;
 
 /** 정류장마다 다음 두 차가 언제 닿을지 알려 준다. 같은 차가 이웃한 두 곳에 닿는 때의 차이를 이어 붙인다. */
 function secondsBetween(arrivals: Row[], from: number, to: number): number | null {
   const byOrder = new Map(
-    arrivals.map((row) => [Number(row.staOrd), [1, 2].map((n) => ({ bus: row[`vehId${n}`], at: Number(row[`traTime${n}`]) }))])
+    arrivals.map((row) => [
+      Number(row.staOrd),
+      [1, 2].map((n) => ({ bus: row[`vehId${n}`], at: Number(row[`traTime${n}`]), turning: isTurning(row, n) }))
+    ])
   );
   const gaps = Array.from({ length: to - from }, (_, i) => {
     const [here = [], next = []] = [byOrder.get(from + i), byOrder.get(from + i + 1)];
-    for (const { bus, at } of here) {
-      const later = at > 0 && next.find((each) => each.bus === bus);
+    for (const { bus, at, turning } of here) {
+      const later = at > 0 && next.find((each) => each.bus === bus && each.turning === turning);
       if (later) return Math.max(later.at - at, 0);
     }
     return null;
