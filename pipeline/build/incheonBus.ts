@@ -8,6 +8,7 @@ import {
 } from "../collect/incheonBus.ts";
 import { estimateMinutes, TYPICAL_PACE } from "./busRun.ts";
 import { parseFirst, parseLast } from "./clock.ts";
+import { traceLastRun, type LastTimes } from "./incomingBus.ts";
 import { keepServed } from "./passThrough.ts";
 import type { Schedule, Stop } from "./schedule.ts";
 
@@ -21,7 +22,10 @@ const KINDS: Record<string, LineKind> = {
   마을버스: "마을"
 };
 
-export async function buildIncheonBus(dir: string): Promise<Schedule> {
+/** 서울시는 같은 노선과 정류소의 번호 앞자리를 다르게 쓴다. ICB365000145가 165000145다. */
+const seoulIdOf = (id: string) => id.replace(/^ICB3/, "1");
+
+export async function buildIncheonBus(dir: string, lastTimes: LastTimes = {}): Promise<Schedule> {
   const schedule: Schedule = { stops: [], frequencies: [], trains: [] };
   const routes = await readIncheonRoutes(dir);
 
@@ -38,7 +42,8 @@ export async function buildIncheonBus(dir: string): Promise<Schedule> {
     const stops = [...outbound, ...inbound].map(toStop);
     const orders = [...outbound, ...inbound].map((row) => row.nodeord);
     const pace = TYPICAL_PACE[kind] ?? 1;
-    const minutes = estimateMinutes(stops).map((minute) => Math.round(minute * pace));
+    const guess = estimateMinutes(stops).map((minute) => Math.round(minute * pace));
+    const run = traceLastRun(lastTimes[seoulIdOf(routeid)], stops.map(({ id }) => seoulIdOf(id)), guess, last);
 
     for (const [every, days] of Map.groupBy(dayTypes, (day) => interval(info, day))) {
       const pattern = keepServed(
@@ -49,12 +54,12 @@ export async function buildIncheonBus(dir: string): Promise<Schedule> {
           days,
           stops: stops.map((stop) => stop.id),
           orders,
-          minutes,
-          first,
-          last,
+          minutes: run?.minutes ?? guess,
+          first: Math.min(first, run?.start ?? last),
+          last: run?.start ?? last,
           every,
           turn: inbound.length > 0 ? outbound.length - 1 : undefined,
-          estimated: true
+          estimated: run ? "공개" : "거리"
         },
         stops
       );

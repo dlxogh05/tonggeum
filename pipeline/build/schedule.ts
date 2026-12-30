@@ -1,4 +1,4 @@
-import type { DayType, LineKind } from "../../src/network/format.ts";
+import type { DayType, FrequencyPattern, LineKind } from "../../src/network/format.ts";
 import type { LatLon } from "../../src/network/geo.ts";
 
 export interface Stop extends LatLon {
@@ -29,7 +29,7 @@ export interface FrequencySchedule extends Pattern {
   turn?: number;
   /** 정류장마다 공식 노선에서 몇 번째인지 */
   orders?: number[];
-  estimated?: true;
+  estimated?: FrequencyPattern["estimated"];
 }
 
 /** 열차마다 역별 시각이 있는 노선 */

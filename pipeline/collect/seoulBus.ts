@@ -35,8 +35,8 @@ interface Envelope<T> {
   msgBody: { itemList: T[] | null };
 }
 
-/** 인천·경기 노선은 각 지역 API에서 받으므로 뺀다. */
-const OTHER_REGION = new Set(["7", "8", "9"]);
+const INCOMING = new Set(["7", "8"]);
+const CLOSED = "9";
 
 function urlOf(operation: string, params: Record<string, string>): URL {
   const url = new URL(`${BASE}/${operation}`);
@@ -60,20 +60,34 @@ async function call(operation: string, params: Record<string, string>): Promise<
   });
 }
 
-export async function collectSeoulBus(dir: string): Promise<void> {
+export const collectSeoulBus = (dir: string) => collect("서울버스", dir, readSeoulBusRoutes);
+
+/**
+ * 서울에 들어오는 경기·인천 버스. 노선은 각 지역 자료에서 읽고, 여기서는 정류소별 막차 시각만 얻는다.
+ * 하루에 1,000번까지만 물을 수 있어서 서울 버스와 같은 날에는 다 받지 못한다.
+ */
+export const collectIncomingBus = (dir: string) => collect("서울에 오는 버스", dir, readIncomingBusRoutes);
+
+async function collect(name: string, dir: string, readRoutes: typeof readSeoulBusRoutes): Promise<void> {
   await save(join(dir, "routes.json"), await call("getBusRouteList", { strSrch: "" }));
-  const routes = await readSeoulBusRoutes(dir);
+  const routes = await readRoutes(dir);
 
   const failures = await eachLimit(routes, 8, async ({ busRouteId }) => {
     await saveOnce(join(dir, "stops", `${busRouteId}.json`), () => call("getStaionByRoute", { busRouteId }));
   });
-  console.log(`서울버스: 노선 ${routes.length}개, 실패 ${failures.length}개`);
+  console.log(`${name}: 노선 ${routes.length}개, 실패 ${failures.length}개`);
   for (const { item, error } of failures.slice(0, 5)) console.log(`  ${item.busRouteNm}: ${error.message}`);
 }
 
-export async function readSeoulBusRoutes(dir: string): Promise<SeoulBusRoute[]> {
+export const readSeoulBusRoutes = async (dir: string): Promise<SeoulBusRoute[]> =>
+  (await readRoutes(dir)).filter(({ routeType }) => !INCOMING.has(routeType) && routeType !== CLOSED);
+
+export const readIncomingBusRoutes = async (dir: string): Promise<SeoulBusRoute[]> =>
+  (await readRoutes(dir)).filter(({ routeType }) => INCOMING.has(routeType));
+
+async function readRoutes(dir: string): Promise<SeoulBusRoute[]> {
   const { msgBody } = await readJson<Envelope<SeoulBusRoute>>(join(dir, "routes.json"));
-  return (msgBody.itemList ?? []).filter((route) => !OTHER_REGION.has(route.routeType));
+  return msgBody.itemList ?? [];
 }
 
 export async function readSeoulBusStops(dir: string, busRouteId: string): Promise<SeoulBusStop[]> {

@@ -2,6 +2,7 @@ import { dayTypes, type DayType, type LineKind } from "../../src/network/format.
 import { readGyeonggiTable } from "../collect/gyeonggiBus.ts";
 import { estimateMinutes, TYPICAL_PACE } from "./busRun.ts";
 import { parseFirst, parseLast } from "./clock.ts";
+import { traceLastRun, type LastTimes } from "./incomingBus.ts";
 import { keepServed } from "./passThrough.ts";
 import type { FrequencySchedule, Schedule, Stop } from "./schedule.ts";
 
@@ -34,7 +35,7 @@ const prefixOf = (route: Row, day: DayType) =>
 
 type Row = Record<string, string>;
 
-export async function buildGyeonggiBus(dir: string): Promise<Schedule> {
+export async function buildGyeonggiBus(dir: string, lastTimes: LastTimes = {}): Promise<Schedule> {
   const routes = await readGyeonggiTable(dir, "route");
   const visits = Map.groupBy(await readGyeonggiTable(dir, "routestation"), (row) => `${row.routeId} ${row.upDown}`);
   const rowsOf = (route: Row, label: string) =>
@@ -46,11 +47,15 @@ export async function buildGyeonggiBus(dir: string): Promise<Schedule> {
     if (!kind || LEFT_OUT.test(route.routeName)) continue;
     const [out, back] = [rowsOf(route, "상행"), rowsOf(route, "하행")];
     const pace = measurePace(route, out.map(toStop)) ?? TYPICAL_PACE[kind] ?? 1;
+    const published = lastTimes[route.routeId];
     // 하행 시각이 비어 있으면 회차 지점까지 간 차가 그대로 돌아온다고 보고, 나갔다가 돌아올 때까지를 한 번의 운행으로 잇는다.
     const isRoundTrip = out.length > 0 && back.length > 0 && dayTypes.every((day) => !readHours(route, day, "down"));
     const patterns = isRoundTrip
-      ? toPatterns(route, kind, "up", [...out, ...back], pace, out.length - 1)
-      : [...toPatterns(route, kind, "up", out, pace), ...toPatterns(route, kind, "down", back, pace)];
+      ? toPatterns(route, kind, "up", [...out, ...back], pace, published, out.length - 1)
+      : [
+          ...toPatterns(route, kind, "up", out, pace, published),
+          ...toPatterns(route, kind, "down", back, pace, published)
+        ];
     if (patterns.length === 0) continue;
     schedule.frequencies.push(...patterns);
     schedule.stops.push(...[...out, ...back].map(toStop));
@@ -90,26 +95,34 @@ function toPatterns(
   direction: "up" | "down",
   rows: Row[],
   pace: number,
+  published: LastTimes[string] | undefined,
   turn?: number
 ): FrequencySchedule[] {
   const stops = rows.map(toStop);
-  const minutes = estimateMinutes(stops).map((minute) => Math.round(minute * pace));
+  const ids = stops.map((stop) => stop.id);
+  const guess = estimateMinutes(stops).map((minute) => Math.round(minute * pace));
+  // 공개된 시각은 평일 것이다. 다른 날의 막차도 평일만큼 적힌 것과 어긋난다고 본다.
+  const listed = readHours(route, "weekday", direction)?.last;
+  const run = listed === undefined ? null : traceLastRun(published, ids, guess, listed);
 
   const daysByHours = Map.groupBy(dayTypes, (day) => JSON.stringify(readHours(route, day, direction)));
   return [...daysByHours].flatMap(([hours, days]) => {
     const parsed = JSON.parse(hours) as Hours | null;
     if (!parsed) return [];
+    const last = run ? parsed.last + run.start - listed! : parsed.last;
     const pattern: FrequencySchedule = {
       line: route.routeName,
       kind,
       route: `G${route.routeId}`,
       days,
-      stops: stops.map((stop) => stop.id),
+      stops: ids,
       orders: rows.map((row) => Number(row.staOrder)),
-      minutes,
-      ...parsed,
+      minutes: run?.minutes ?? guess,
+      first: Math.min(parsed.first, last),
+      last,
+      every: parsed.every,
       turn,
-      estimated: true
+      estimated: run ? "공개" : "거리"
     };
     return keepServed(pattern, stops) ?? [];
   });

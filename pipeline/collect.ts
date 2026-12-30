@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { collectGyeonggiBus } from "./collect/gyeonggiBus.ts";
 import { collectIncheonBus } from "./collect/incheonBus.ts";
 import { collectOpenStreetMap } from "./collect/openStreetMap.ts";
-import { collectSeoulBus } from "./collect/seoulBus.ts";
+import { collectIncomingBus, collectSeoulBus } from "./collect/seoulBus.ts";
 import { collectSeoulSubway } from "./collect/seoulSubway.ts";
 import { collectSubwayRiders } from "./collect/subwayRiders.ts";
 import { rawDir } from "./paths.ts";
@@ -20,6 +20,7 @@ const collectors = {
   seoulBus: collectSeoulBus,
   gyeonggiBus: collectGyeonggiBus,
   incheonBus: collectIncheonBus,
+  incomingBus: collectIncomingBus,
   seoulSubway: collectSeoulSubway,
   subwayRiders: collectSubwayRiders,
   openStreetMap: collectOpenStreetMap

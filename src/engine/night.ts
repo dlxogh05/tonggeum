@@ -8,9 +8,12 @@ import { departure, firstTrip, lastTrip } from "./trips.ts";
  * 보통 막차를 놓치면 첫차까지 몇 시간이 비지만, 심야버스는 첫차 바로 앞까지 다녀서 놓쳐도 곧 첫차가 온다. 근거는 docs/data.md에 있다.
  */
 
-/** 첫차가 이 뒤에 나오고 막차가 새벽 이때까지 있으면 밤새 다니는 노선이다. */
+/**
+ * 첫차가 이 뒤에 나오고 막차가 새벽 이때까지 있으면 밤새 다니는 노선이다.
+ * 그런 노선에 적힌 막차는 모두 2시 뒤지만, 공개된 정류장 시각에 맞추면 30분까지 일러진다(pipeline/build/incomingBus.ts).
+ */
 const OVERNIGHT_OPENS = 21 * 3600;
-const OVERNIGHT_CLOSES = 26 * 3600;
+const OVERNIGHT_CLOSES = 25.5 * 3600;
 
 /** 노선망과, 거기서 셈한 마지막 출발 */
 export interface Homeward {

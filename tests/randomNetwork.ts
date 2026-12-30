@@ -69,7 +69,7 @@ function createFrequency(random: Random, line: number, route: number[], hops: nu
     first,
     last: first + random.integer(0, 180),
     every: random.integer(0, 3) * 10,
-    ...(random.next() < 0.3 && { estimated: true })
+    estimated: [undefined, undefined, undefined, "거리", "공개"][random.integer(0, 4)] as FrequencyPattern["estimated"]
   };
 }
 

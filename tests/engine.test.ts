@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { curfewsAt, findCurfews, NEVER, type Curfews } from "../src/engine/curfew.ts";
 import { findLastRoutes, findRoute, retime, toJourney, type Journey, type Ride } from "../src/engine/journey.ts";
-import type { TimetableFile } from "../src/network/format.ts";
+import type { FrequencyPattern, TimetableFile } from "../src/network/format.ts";
 import { buildNetwork, limitWalks, pointOf } from "../src/network/network.ts";
 import { latestByBruteForce } from "./exhaustive.ts";
 import { createRandom, createRandomNetwork, randomPoint } from "./randomNetwork.ts";
@@ -108,16 +108,31 @@ describe("아무렇게나 만든 노선망 300개에서", () => {
   });
 });
 
-describe("막차를 늦추는 밤", () => {
-  const stops = {
-    collectedOn: {},
-    stationLines: [],
-    names: ["회사 앞", "집 앞"],
-    district: [],
-    districts: [],
-    lat: [3_750_000, 5_000],
-    lon: [12_700_000, 0]
+const stops = {
+  collectedOn: {},
+  stationLines: [],
+  names: ["회사 앞", "집 앞"],
+  district: [],
+  districts: [],
+  lat: [3_750_000, 5_000],
+  lon: [12_700_000, 0]
+};
+
+it("정류장 시각이 어림이면 탈 때는 이르게, 내릴 때는 늦게 잡고, 공개된 시각이면 덜 그런다", () => {
+  const minutesOf = (estimated: FrequencyPattern["estimated"]) => {
+    const { patterns } = buildNetwork(stops, {
+      lines: [{ name: "1", kind: "광역" }],
+      timetables: [],
+      frequencies: [{ line: 0, stops: [0, 1, -1], minutes: [0, 10, 90], first: 300, last: 1340, every: 10, estimated }]
+    });
+    return [patterns.boardAfter, patterns.alightAfter].map((seconds) => Array.from(seconds, (each) => each / 60));
   };
+  expect(minutesOf(undefined)).toEqual([[0, 10, 100], [0, 10, 100]]);
+  expect(minutesOf("공개")).toEqual([[0, 6, 90], [0, 12.5, 105]]);
+  expect(minutesOf("거리")).toEqual([[0, 6, 60], [0, 12.5, 125]]);
+});
+
+describe("막차를 늦추는 밤", () => {
   const timetable: TimetableFile = {
     lines: [{ name: "501", kind: "간선" }],
     timetables: [],

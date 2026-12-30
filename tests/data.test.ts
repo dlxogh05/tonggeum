@@ -34,6 +34,12 @@ it("버스가 서지 않고 지나가는 다리나 나들목은 정류장으로 
   expect(stopsFile.names.filter((name) => /\((가상|경유|미정차|미경유|무정차|통과)/.test(name))).toEqual([]);
 });
 
+it("서울에 오는 경기·인천 버스는 공개된 막차 시각으로 센다", () => {
+  const { frequencies } = read<TimetableFile>("weekday");
+  const lines = frequencies.flatMap(({ line, estimated }) => (estimated === "공개" ? [line] : []));
+  expect(new Set(lines).size).toBeGreaterThan(400);
+});
+
 it("서울역은 어느 노선으로 와도 다른 노선으로 갈아탈 수 있다", () => {
   const { walks, names, stationLines } = buildNetwork(stopsFile, read<TimetableFile>("weekday"));
   const platforms = stationLines.flatMap((_, stop) => (names[stop] === "서울역" ? [stop] : []));

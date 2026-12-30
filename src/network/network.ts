@@ -61,7 +61,7 @@ export interface Patterns {
   every: Int32Array;
   /** 막차와 첫차가 적힌 시각보다 늦게 닿을 수 있는 시간 */
   lag: Int32Array;
-  /** 첫 정류장부터 걸리는 시간. 추정한 노선이면 탈 때는 이르게, 내릴 때는 늦게 잡혀 있다. */
+  /** 첫 정류장부터 걸리는 시간. 어림인 노선이면 탈 때는 이르게, 내릴 때는 늦게 잡혀 있다. */
   boardAfter: Int32Array;
   alightAfter: Int32Array;
   estimated: Uint8Array;
@@ -87,6 +87,9 @@ export interface Walks {
  */
 const EARLIEST = 0.6;
 const LATEST = 1.25;
+/** 정류장별 막차 시각을 서울시가 공개한 버스는 멀리 가도 이만큼만 이르거나 늦는 것으로 본다. */
+const PUBLISHED_EARLY_SECONDS = 10 * 60;
+const PUBLISHED_LATE_SECONDS = 5 * 60;
 
 /** 버스 막차는 적힌 시각보다 늦게 오곤 한다. 타는 데는 괜찮지만 갈아탈 차를 놓칠 수 있어서, 내리는 시각에 더한다. */
 const BUS_LAG_SECONDS = 10 * 60;
@@ -221,8 +224,18 @@ function readPatterns({ lines, timetables, frequencies }: TimetableFile): Patter
     if (order) patterns.order.set(unpackOrder(order, minutes.length), patterns.start[p]);
     fillFromDeltas(patterns.boardAfter, patterns.start[p], minutes, 60 * (estimated ? EARLIEST : 1));
     fillFromDeltas(patterns.alightAfter, patterns.start[p], minutes, 60 * (estimated ? LATEST : 1));
+    if (estimated === "공개") capMargins(patterns, patterns.start[p], minutes);
   });
   return patterns;
+}
+
+function capMargins({ boardAfter, alightAfter }: Patterns, start: number, minutes: readonly number[]): void {
+  let seconds = 0;
+  for (let i = 0; i < minutes.length; i++) {
+    seconds += minutes[i] * 60;
+    boardAfter[start + i] = Math.max(boardAfter[start + i], seconds - PUBLISHED_EARLY_SECONDS);
+    alightAfter[start + i] = Math.min(alightAfter[start + i], seconds + PUBLISHED_LATE_SECONDS);
+  }
 }
 
 function indexVisits({ count, start, stops }: Patterns, stopCount: number): Visits {

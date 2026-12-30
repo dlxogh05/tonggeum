@@ -10,6 +10,7 @@ import { encodeDay, numberStops } from "./build/encode.ts";
 import { assertNotShrunk } from "./build/guard.ts";
 import { buildGyeonggiBus } from "./build/gyeonggiBus.ts";
 import { buildIncheonBus } from "./build/incheonBus.ts";
+import { readLastTimes } from "./build/incomingBus.ts";
 import { buildPlaces } from "./build/places.ts";
 import { refresh } from "./build/refresh.ts";
 import type { Schedule } from "./build/schedule.ts";
@@ -20,8 +21,14 @@ import { dataDir, rawDir, schedulesDir } from "./paths.ts";
 
 const raw = (name: string) => join(rawDir, name);
 const published = (name: string) => join(dataDir, `${name}.json`);
-const collected = (name: string, listFile: string, build: (dir: string) => Promise<Schedule>) =>
+const collected = <T>(name: string, listFile: string, build: (dir: string) => Promise<T>) =>
   refresh(join(raw(name), listFile), join(schedulesDir, `${name}.json`), () => build(raw(name)));
+const collectedSchedule = (name: string, listFile: string, build: (dir: string) => Promise<Schedule>) =>
+  collected(name, listFile, async (dir) => {
+    const schedule = await build(dir);
+    // 노선마다 되풀이되는 정류장은 하나씩만 남긴다.
+    return { ...schedule, stops: [...new Map(schedule.stops.map((stop) => [stop.id, stop])).values()] };
+  });
 const merge = (sources: Schedule[]): Schedule => ({
   stops: sources.flatMap((source) => source.stops),
   frequencies: sources.flatMap((source) => source.frequencies),
@@ -29,19 +36,20 @@ const merge = (sources: Schedule[]): Schedule => ({
 });
 
 const districts = await readDistricts(raw("openStreetMap"));
-const seoulSubway = await collected("seoulSubway", "stations.json", (dir) => buildSeoulSubway(dir, raw("subway")));
+const seoulSubway = await collectedSchedule("seoulSubway", "stations.json", (dir) => buildSeoulSubway(dir, raw("subway")));
 const subway = merge([seoulSubway, await buildSubway(raw("subway"))]);
+const incoming = await collected("incomingBus", "routes.json", readLastTimes);
 const buses = {
-  "서울 버스": await collected("seoulBus", "routes.json", buildSeoulBus),
-  "경기 버스": await collected("gyeonggiBus", "route.txt", buildGyeonggiBus),
-  "인천 버스": await collected("incheonBus", "routes.json", buildIncheonBus)
+  "서울 버스": await collectedSchedule("seoulBus", "routes.json", buildSeoulBus),
+  "경기 버스": await collectedSchedule("gyeonggiBus", "route.txt", (dir) => buildGyeonggiBus(dir, incoming.lastTimes)),
+  "인천 버스": await collectedSchedule("incheonBus", "routes.json", (dir) => buildIncheonBus(dir, incoming.lastTimes))
 };
 const schedule = merge([subway, ...Object.values(buses)]);
 const { file, indexOf } = numberStops(schedule, districts);
 console.log(`정류장 ${indexOf.size.toLocaleString()}곳, 그중 지하철역 ${file.stationLines.length}곳`);
 
 const collectedOn = Object.fromEntries(
-  Object.entries({ "지하철 1~9호선": seoulSubway, ...buses }).map(([name, source]) => [name, source.collectedOn])
+  Object.entries({ "지하철 1~9호선": seoulSubway, ...buses, "서울에 오는 버스 막차": incoming }).map(([name, source]) => [name, source.collectedOn])
 );
 const stops: StopsFile = { collectedOn, ...file };
 const timetables = dayTypes.map((day) => [day, encodeDay(schedule, day, indexOf)] as const);

@@ -7,6 +7,7 @@ import { parseClock, parseFirst, parseLast } from "../pipeline/build/clock.ts";
 import { assertNotShrunk } from "../pipeline/build/guard.ts";
 import { buildGyeonggiBus } from "../pipeline/build/gyeonggiBus.ts";
 import { buildIncheonBus } from "../pipeline/build/incheonBus.ts";
+import { traceLastRun, type LastTimes } from "../pipeline/build/incomingBus.ts";
 import { keepServed } from "../pipeline/build/passThrough.ts";
 import { refresh } from "../pipeline/build/refresh.ts";
 import type { FrequencySchedule, Schedule } from "../pipeline/build/schedule.ts";
@@ -97,6 +98,26 @@ describe("정류장 시각으로 막차 한 대 되살리기", () => {
 
   it("맞는 시각이 절반도 안 되면 믿지 않는다", () => {
     expect(traceRun([1400, null, null, null, 1412], expected)).toBeNull();
+  });
+});
+
+describe("서울시가 공개한 경기·인천 버스의 막차", () => {
+  const published: LastTimes[string] = [
+    ["가", 1400],
+    ["지역 자료에 없는 곳", 1290],
+    ["나", 1408],
+    ["다", null],
+    ["라", 1420]
+  ];
+  const traced = (listed: number) => traceLastRun(published, ["가", "나", "다", "라"], [0, 5, 10, 15], listed);
+
+  it("번호가 같은 정류소끼리 맞춘다", () => {
+    expect(traced(1405)).toEqual({ start: 1400, minutes: [0, 8, 14, 20] });
+  });
+
+  it("지역 자료의 기점 막차보다 30분 넘게 이르거나 15분 넘게 늦으면 쓰지 않는다", () => {
+    expect([1430, 1385].map((listed) => traced(listed)?.start)).toEqual([1400, 1400]);
+    expect([1431, 1384].map(traced)).toEqual([null, null]);
   });
 });
 
@@ -248,6 +269,33 @@ describe("경기 버스의 요일과 방향", () => {
     expect(frequencies[1].minutes).toEqual(frequencies[0].minutes);
   });
 
+  it("서울시가 막차를 공개한 노선은 그 시각으로 싣고, 다른 요일의 막차도 그만큼 옮긴다", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "tonggeum-"));
+    const hours = { upFirstTime: "06:00", upLastTime: "23:00", npeekAlloc: "10" };
+    const routes = [
+      { ...hours, routeTypeCd: "13", routeId: "1", routeName: "공개", satUpFirstTime: "06:00", satUpLastTime: "22:30", satNpeekAlloc: "10" },
+      { ...hours, routeTypeCd: "13", routeId: "2", routeName: "거리" }
+    ];
+    const stops = [0, 5].map((i) => ({ staOrder: `${i + 1}`, stationId: `${i}`, stationName: `${i}`, x: "127", y: `37.0${i}` }));
+    await writeFile(join(dir, "route.txt"), table(routes));
+    await writeFile(
+      join(dir, "routestation.txt"),
+      table(routes.flatMap(({ routeId }) => stops.map((stop) => ({ ...stop, routeId, upDown: "상행" }))))
+    );
+    const [weekday, saturday, other] = (
+      await buildGyeonggiBus(dir, {
+        1: [
+          ["0", 22 * 60 + 50],
+          ["5", 23 * 60 + 2]
+        ]
+      })
+    ).frequencies;
+    await rm(dir, { recursive: true });
+    expect(weekday).toMatchObject({ days: ["weekday"], last: 22 * 60 + 50, minutes: [0, 12], estimated: "공개" });
+    expect(saturday).toMatchObject({ days: ["saturday"], last: 22 * 60 + 20, minutes: [0, 12], estimated: "공개" });
+    expect(other).toMatchObject({ line: "거리", last: 23 * 60, estimated: "거리" });
+  });
+
   it("배차를 모르는 노선은 시각을 아는 첫차와 막차만 싣는다", async () => {
     const dir = await mkdtemp(join(tmpdir(), "tonggeum-"));
     const night = { routeTypeCd: "11", upFirstTime: "00:00", upLastTime: "01:00", npeekAlloc: "0" };
@@ -296,10 +344,22 @@ describe("경기 버스의 요일과 방향", () => {
 });
 
 describe("인천 버스의 첫차와 막차", () => {
-  it("하루에 한 번만 다니거나 막차가 빈칸인 버스는 첫차 한 대뿐이다", async () => {
+  const build = async (routes: { routeid: string }[], stops: object[], lastTimes?: LastTimes) => {
     const dir = await mkdtemp(join(tmpdir(), "tonggeum-"));
     const save = (path: string, item: object[]) =>
       writeFile(join(dir, path), JSON.stringify({ response: { header: {}, body: { items: { item } } } }));
+    await Promise.all(["info", "stops"].map((name) => mkdir(join(dir, name))));
+    await save("routes.json", routes);
+    for (const route of routes) {
+      await save(`info/${route.routeid}.json`, [route]);
+      await save(`stops/${route.routeid}.json`, stops);
+    }
+    const { frequencies } = await buildIncheonBus(dir, lastTimes);
+    await rm(dir, { recursive: true });
+    return frequencies;
+  };
+
+  it("하루에 한 번만 다니거나 막차가 빈칸인 버스는 첫차 한 대뿐이다", async () => {
     const routes = [
       { routeno: "새벽 한 번", startvehicletime: "0440", endvehicletime: "0440", intervaltime: 0 },
       { routeno: "자정 넘어 한 번", startvehicletime: "0040", endvehicletime: 40, intervaltime: 40 },
@@ -307,20 +367,26 @@ describe("인천 버스의 첫차와 막차", () => {
       { routeno: "자정 막차", startvehicletime: 520, endvehicletime: "0000", intervaltime: 19 }
     ].map((route, i) => ({ ...route, routeid: `${i}`, routetp: "간선버스" }));
     const stops = [1, 2].map((nodeord) => ({ nodeid: `${nodeord}`, nodenm: "", nodeord, gpslati: 37, gpslong: 127 }));
-    await Promise.all(["info", "stops"].map((name) => mkdir(join(dir, name))));
-    await save("routes.json", routes);
-    for (const route of routes) {
-      await save(`info/${route.routeid}.json`, [route]);
-      await save(`stops/${route.routeid}.json`, stops);
-    }
-    const { frequencies } = await buildIncheonBus(dir);
-    await rm(dir, { recursive: true });
+    const frequencies = await build(routes, stops);
     expect(frequencies.map(({ line, first, last }) => [line, first, last])).toEqual([
       ["새벽 한 번", 280, 280],
       ["자정 넘어 한 번", 1480, 1480],
       ["막차 빈칸", 435, 435],
       ["자정 막차", 320, 1440]
     ]);
+  });
+
+  it("서울시가 다른 번호로 공개한 막차를 찾아 싣는다", async () => {
+    const hours = { startvehicletime: "0500", endvehicletime: "2300", intervaltime: 20 };
+    const route = { ...hours, routeid: "ICB365000145", routeno: "1300", routetp: "광역버스" };
+    const stops = [1, 2].map((nodeord) => ({ nodeid: `ICB36800009${nodeord}`, nodenm: "", nodeord, gpslati: 37 + nodeord / 20, gpslong: 127 }));
+    const [bus] = await build([route], stops, {
+      165000145: [
+        ["168000091", 23 * 60 - 4],
+        ["168000092", 23 * 60 + 8]
+      ]
+    });
+    expect(bus).toMatchObject({ last: 23 * 60 - 4, minutes: [0, 12], estimated: "공개" });
   });
 });
 

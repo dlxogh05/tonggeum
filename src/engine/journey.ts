@@ -58,7 +58,7 @@ export interface Ride {
   isLast: boolean;
   /** 배차간격(초). 있으면 depart는 차가 오는 시각이 아니라 기다리기 시작하는 시각이다. */
   wait?: number;
-  /** 정류장별 시각이 공개되지 않아 거리로 추정했다. */
+  /** 정류장별 시각이 어림이다. */
   estimated: boolean;
   /** 추정한 depart보다 이만큼(초)까지 늦게 올 수 있다. 시각을 알면 0 */
   slack: number;
