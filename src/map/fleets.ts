@@ -38,6 +38,8 @@ const FASTEST = 25;
 const FORESEEN = 90;
 /** 새로 본 자리가 어림과 다르면 이만큼 사이에 옮겨 간다. */
 const DRIVE_MS = 1200;
+/** 이만큼(m) 앞이 왼쪽이면 차도 왼쪽을 본다. */
+const LOOK_AHEAD = 150;
 /** 화면에서 이만큼(픽셀) 움직일 때마다 다시 그린다. */
 const STEP = 0.4;
 const PAUSE_MS = { least: 40, most: 2000 };
@@ -154,8 +156,9 @@ function drawVehicle(
   path: readonly Point[]
 ): void {
   const { x, y } = project(path[0]);
-  const next = path.find((place) => distance(place, path[0]) > 1);
-  const isLeftward = next !== undefined && project(next).x < x;
+  // 굽은 길에서 자꾸 돌아서지 않게 조금 앞을 본다.
+  const next = path.find((place) => distance(place, path[0]) > LOOK_AHEAD) ?? path.at(-1)!;
+  const isLeftward = project(next).x < x;
   const { body, windows, wheels } = isTrain ? TRAIN : BUS;
   context.save();
   context.translate(x, y);

@@ -18,7 +18,7 @@ function streetsOf(ways: [Tags, ...number[]][], nodes: [number, Tags][] = []) {
     nodes: new Map(nodes.map(([node, tags]) => [node, { place: placeOf(node), tags }])),
     placeOf
   };
-  return buildStreets(extract, [{ x: 1000, y: 1000 }]);
+  return buildStreets(extract, [{ x: 1000, y: 1000 }]).tiles;
 }
 
 function placed(tiles: ReturnType<typeof streetsOf>) {

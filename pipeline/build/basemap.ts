@@ -1,25 +1,26 @@
 import type { BasemapFile } from "../../src/network/format.ts";
 import { distance, toPlane, type Point } from "../../src/network/geo.ts";
 import { CAPITAL_AREA, readOsm, type OsmElement } from "../collect/openStreetMap.ts";
-import { traceRailways } from "./railways.ts";
-import type { Schedule } from "./schedule.ts";
+import { simplify } from "./streets.ts";
 
 /** 원래 선에서 이만큼 벗어나지 않는 점은 지운다. */
 const TOLERANCE_METERS = 15;
+/** 철길은 확대해서 볼 때 골목 지도의 자리와 맞아야 한다. */
+const RAILWAY_TOLERANCE = 3;
 /** 지도에서 보이지 않을 만큼 작은 웅덩이와 섬 */
 const MIN_RIVER_AREA = 150_000;
 const MIN_ISLAND_AREA = 100_000;
 
 type Line = Point[];
 
-export async function buildBasemap(osmDir: string, subway: Schedule): Promise<BasemapFile> {
+export async function buildBasemap(osmDir: string, railways: readonly Line[]): Promise<BasemapFile> {
   const water = await readOsm(osmDir, "water");
   const coastline = await readOsm(osmDir, "coastline");
   const rivers = water.flatMap((element) => joinLines(linesOf(element))).filter((ring) => areaOf(ring) >= MIN_RIVER_AREA);
   return {
-    sea: traceSea(joinLines(coastline.flatMap(linesOf))).map(encodeLine),
-    rivers: rivers.map(encodeLine),
-    railways: traceRailways(subway).map(encodeLine)
+    sea: traceSea(joinLines(coastline.flatMap(linesOf))).map((line) => encodeLine(line)),
+    rivers: rivers.map((line) => encodeLine(line)),
+    railways: railways.map((line) => encodeLine(line, RAILWAY_TOLERANCE))
   };
 }
 
@@ -176,34 +177,9 @@ function areaOf(ring: Line): number {
   return Math.abs(doubled) / 2;
 }
 
-/** 더글러스-포이커: 양 끝을 이은 선에서 가장 먼 점이 허용 오차 안이면 사이의 점을 모두 지운다. */
-function simplify(line: Line): Line {
-  if (line.length < 3) return line;
-  const [first, last] = [line[0], line.at(-1)!];
-  let furthest = 0;
-  let gap = 0;
-  for (let i = 1; i < line.length - 1; i++) {
-    const away = distanceToSegment(line[i], first, last);
-    if (away > gap) {
-      gap = away;
-      furthest = i;
-    }
-  }
-  if (gap <= TOLERANCE_METERS) return [first, last];
-  return [...simplify(line.slice(0, furthest + 1)).slice(0, -1), ...simplify(line.slice(furthest))];
-}
-
-function distanceToSegment(point: Point, a: Point, b: Point): number {
-  const length = distance(a, b);
-  if (length === 0) return distance(point, a);
-  const t = ((point.x - a.x) * (b.x - a.x) + (point.y - a.y) * (b.y - a.y)) / length ** 2;
-  const clamped = Math.min(Math.max(t, 0), 1);
-  return distance(point, { x: a.x + (b.x - a.x) * clamped, y: a.y + (b.y - a.y) * clamped });
-}
-
-function encodeLine(line: Line): number[] {
+function encodeLine(line: Line, tolerance = TOLERANCE_METERS): number[] {
   let previous = { x: 0, y: 0 };
-  return simplify(line).flatMap((point) => {
+  return simplify(line, tolerance).flatMap((point) => {
     const rounded = { x: Math.round(point.x), y: Math.round(point.y) };
     const step = [rounded.x - previous.x, rounded.y - previous.y];
     previous = rounded;

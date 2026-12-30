@@ -19,7 +19,7 @@
 | 밤에 붐비는 역 | 서울특별시 [시간대별 승하차 인원](https://data.seoul.go.kr/dataList/OA-12252/S/1/datasetView.do) | 제한 없음 |
 | 지도 바탕·동네 이름·골목길 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | [ODbL](https://opendatacommons.org/licenses/odbl/1-0/) |
 
-OpenStreetMap에서 만든 `src/data/basemap.json`, `src/data/places.json`, `public/streets`와 원본 `data/raw/openStreetMap`은 ODbL을 따른다. © OpenStreetMap 기여자
+OpenStreetMap에서 만든 `src/data/basemap.json`, `src/data/places.json`, `src/data/shapes`, `data/tracks.json`, `public/streets`와 원본 `data/raw/openStreetMap`은 ODbL을 따른다. © OpenStreetMap 기여자
 
 ## 막차의 뜻
 
@@ -55,7 +55,9 @@ npm run build:data
 
 나머지도 새로 받으려면 `.env.example`을 `.env.local`로 복사해 인증키를 넣고 `npm run collect`를 돌린다. 이미 받은 파일은 건너뛰므로, 다시 받을 때는 `data/raw`에서 그 폴더를 먼저 지운다. 서울시 노선정보는 하루에 1,000번까지만 물을 수 있어서 `seoulBus`(약 730번)와 `incomingBus`(서울에 들어오는 경기·인천 버스, 약 630번)는 다른 날에 받는다.
 
-골목길은 [한국 전체 추출본](https://download.geofabrik.de/asia/south-korea.html)을 `data/raw/streets/south-korea.osm.pbf`로 받아 `npm run build:streets`를 돌린다(2분쯤 걸리고 메모리를 1.5GB쯤 쓴다). 지금 것은 2026-12-29판이다. 정류장이 있는 칸과 그 둘레를 2km씩 나눈 3,157칸(72MB)이고, 화면은 걸을 데의 칸만 받는다.
+골목길은 [한국 전체 추출본](https://download.geofabrik.de/asia/south-korea.html)을 `data/raw/streets/south-korea.osm.pbf`로 받아 `npm run build:streets`를 돌린다(2분쯤 걸리고 메모리를 1.5GB쯤 쓴다). 지금 것은 2026-12-29판이다. 정류장이 있는 칸과 그 둘레를 2km씩 나눈 3,157칸(72MB)이고, 화면은 걸을 데의 칸만 받는다. 칸에 담지 않는 철길과 칸 밖의 고속도로, 일방통행은 `data/tracks.json`에 함께 쓴다.
+
+차가 지나는 선은 `npm run build:data`가 골목 칸과 `data/tracks.json`에서 이웃한 정류장 사이마다 찾아 `src/data/shapes`에 쓴다. 떠나는 정류장이 있는 8km 칸으로 나누고(232칸, 압축하면 1.5MB), 화면은 고른 길이 지나는 칸만 받는다. 버스는 큰길과 자동차 전용 도로로, 일방통행을 지키며 가게 하고, 지하철은 철길로만 잇는다.
 
 신분당선은 `npm run collect subway`로 받는다. 그 밖의 지하철은 내려받기 주소가 고정돼 있지 않다. 위 두 표준데이터를 받아 `data/raw/subway/운행정보.xlsx`, `역사정보.xlsx`로 넣는다. GTX-A는 누리집이 브라우저에만 시각표를 보여 주어 `data/raw/subway/GTX-A.json`에 손으로 옮긴다. 갈아타는 시간은 `환승소요시간.csv`로 넣는다.
 
@@ -97,6 +99,7 @@ npm run build:data
 
 ## 한계
 
+- 지도에서 버스가 지나는 선은 공개된 노선도를 옮긴 것이 아니라 정류장 사이를 도로로 이은 것이다. 2026-12-31에 서울 13개, 경기 11개 노선의 실제 경로(948km)와 견주니 우리 선의 96%가 30m 안에 있었다(정류장끼리 곧게 이으면 55%). 정류장 없이 몇 km를 가는 광역버스는 다른 고속도로로 그려질 수 있다. 8800번 수원~한남동 14km와 M6117번 합정~운양 7km가 그랬다. 길을 찾지 못한 곳과 자료 범위 밖인 천안~신창은 곧게 잇는다. 선은 그리는 데만 쓰고 시각은 바꾸지 않는다.
 - 지도의 불빛과 동네 목록은 걷는 거리를 직선의 1.35배로 어림한다. 건물 316곳에서 300m~1km 떨어진 정류장까지 실제 골목으로 재니 가운데값은 1.4배였고, 넷에 하나는 서울에서 1.74배, 그 밖에서 1.6배를 넘었다. 한 곳을 골라 보는 길은 골목을 따라 잰 것이다.
 - 경기·인천 버스는 정류장마다의 시각이 어림이다. 서울에 들어오는 525개 노선(경기 496, 인천 29)은 서울시가 공개한 막차 시각을 쓰고, 나머지 2,740개는 거리로 추정한다.
 - 거리로 추정한 버스는 막차를 놓치지 않도록 탈 때는 추정의 0.6배로 이르게, 내릴 때는 1.25배로 늦게 잡는다. 2026년 12월 28일과 29일 밤에 이런 막차 114대의 위치를 받아 견주니, 2분 먼저 나가 있어도 놓쳤을 차가 여섯 대(5%)였다(0.75배로 잡으면 18%). 대신 정류장에서 가운데값으로 20분을 기다리게 된다.

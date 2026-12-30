@@ -7,6 +7,7 @@ import { hours } from "../plan/clock.ts";
 import type { Option } from "../ui/PlaceCard.tsx";
 import { toFleet } from "./scene.ts";
 import { useLive } from "./useLive.ts";
+import { useTrace } from "./useTrace.ts";
 
 /** 이만큼 안에 탈 버스면 지금 다니는 차들을 보인다. */
 const BUS_REACH = hours(3);
@@ -32,10 +33,11 @@ export function useFleets(option: Option | null, { stops, now, boardLive }: Watc
     [journey, first, isFirstKnown]
   );
   const lives = useLive(buses, { stops, now, watched: "now", within: BUS_REACH });
-  return useMemo(() => {
-    if (!stops) return [];
-    const seen = [live, ...lives, boardLive].filter((each) => each !== null);
-    const byRide = new Map(seen.map((each) => [`${each.ride.line.name} ${each.ride.stops[0]}`, each]));
-    return [...byRide.values()].flatMap((each) => toFleet(stops, each) ?? []);
-  }, [stops, live, lives, boardLive]);
+  const seen = useMemo(() => {
+    const known = [live, ...lives, boardLive].filter((each) => each !== null);
+    return [...new Map(known.map((each) => [`${each.ride.line.name} ${each.ride.stops[0]}`, each])).values()];
+  }, [live, lives, boardLive]);
+  const runs = seen.flatMap(({ vehicles }) => vehicles.map(({ at, ahead }) => [at, ...ahead]));
+  const trace = useTrace(stops, runs);
+  return useMemo(() => (trace ? seen.flatMap((each) => toFleet(trace, each) ?? []) : []), [trace, seen]);
 }

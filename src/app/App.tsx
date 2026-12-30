@@ -32,6 +32,7 @@ import { useCoveredEdges } from "./useCoveredEdges.ts";
 import { useFleets } from "./useFleets.ts";
 import { usePaths } from "./usePaths.ts";
 import { usePlayback } from "./usePlayback.ts";
+import { useTrace } from "./useTrace.ts";
 import { useWays } from "./useWays.ts";
 import "./App.css";
 
@@ -126,10 +127,13 @@ export function App({ opened }: { opened: Opened }) {
     leave
   });
   const journey = option?.journey;
+  /** 집마다 지도에 그을 길 */
+  const shown = useMemo(() => everyone?.map(({ last }, i) => (i === choice.home ? journey : last[0])) ?? [], [everyone, choice.home, journey]);
+  const trace = useTrace(city.stops, shown.flatMap((each) => each?.legs.flatMap((leg) => (leg.mode === "ride" ? [leg.stops] : [])) ?? []));
   const fleets = useFleets(option, { stops: city.stops, now, boardLive });
   const live = boardLive ?? option?.live;
   /** 처음 탈 차나, 시간표를 펼친 구간에 오는 차 */
-  const fleet = useMemo(() => (live && city.stops ? toFleet(city.stops, live) : null), [live, city.stops]);
+  const fleet = useMemo(() => (live && trace ? toFleet(trace, live) : null), [live, trace]);
 
   const lit = useMemo(() => curfews.output && countLit(curfews.output.curfews), [curfews.output]);
   const areas = useMemo(
@@ -139,21 +143,20 @@ export function App({ opened }: { opened: Opened }) {
   );
   const labels = useMemo(() => (city.places ? toLabels(city.places, areas) : []), [city.places, areas]);
   const chosenHome = homes[choice.home]?.place;
-  const paths = usePaths(city.stops, day, picked?.place ?? null, chosenHome, journey);
+  const paths = usePaths(city.stops, trace, day, picked?.place ?? null, chosenHome, journey);
   const routes = useMemo(
     () =>
-      city.stops && picked && everyone
-        ? everyone
-            .flatMap(({ last }, i) => {
+      trace && picked
+        ? shown
+            .flatMap((each, i) => {
+              if (!each) return [];
               const isChosen = i === choice.home;
-              const shown = isChosen ? journey : last[0];
-              if (!shown) return [];
-              const lines = (isChosen && paths) || pathsOf(city.stops!, picked.place, homes[i].place, shown.legs);
-              return [{ isChosen, legs: toLegs(shown, lines) }];
+              const lines = (isChosen && paths) || pathsOf(trace, picked.place, homes[i].place, each.legs);
+              return [{ isChosen, legs: toLegs(each, lines) }];
             })
             .sort((a, b) => Number(a.isChosen) - Number(b.isChosen))
         : [],
-    [city.stops, picked, everyone, choice.home, journey, paths, homes]
+    [trace, picked, shown, choice.home, paths, homes]
   );
 
   const me = previewTime !== null && journey && paths ? whereAt(journey, paths, previewTime) : null;

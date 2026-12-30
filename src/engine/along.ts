@@ -1,5 +1,5 @@
 import { distance, type Point } from "../network/geo.ts";
-import { pointOf, type Stops } from "../network/network.ts";
+import type { Trace } from "../shapes/trace.ts";
 import type { Journey, Leg } from "./journey.ts";
 
 /** 구간마다 언제 그 앞에 와 있는지. 버스나 열차면 기다리기 시작하는 때다. */
@@ -20,8 +20,8 @@ export const onwardFrom = (journey: Journey, leg: number): Journey => ({
 });
 
 /** 구간마다 지나는 곳. 걷는 구간은 두 끝만 있다. */
-export function pathsOf(stops: Stops, from: Point, home: Point, legs: readonly Leg[]): Point[][] {
-  const rides = legs.map((leg) => (leg.mode === "ride" ? leg.stops.map((stop) => pointOf(stops, stop)) : null));
+export function pathsOf(trace: Trace, from: Point, home: Point, legs: readonly Leg[]): Point[][] {
+  const rides = legs.map((leg) => (leg.mode === "ride" ? trace(leg.stops) : null));
   return legs.map((_, i) => rides[i] ?? [rides[i - 1]?.at(-1) ?? from, rides[i + 1]?.[0] ?? home]);
 }
 

@@ -7,6 +7,7 @@ import { stagesOf, stopsLeft, targetOf } from "../src/guide/stages.ts";
 import type { Approaching, Live } from "../src/live/approaching.ts";
 import type { Stops } from "../src/network/network.ts";
 import { hours } from "../src/plan/clock.ts";
+import { traceAlong } from "../src/shapes/trace.ts";
 
 const NOON = hours(24);
 const east = (meters: number) => ({ x: meters, y: 0 });
@@ -150,7 +151,7 @@ describe("잡으러 갈 차", () => {
 });
 
 describe("길 위의 내 자리", () => {
-  const paths = pathsOf(stops, east(0), east(2000), journey.legs);
+  const paths = pathsOf(traceAlong(stops, new Map()), east(0), east(2000), journey.legs);
   const xAt = (seconds: number) => whereAt(journey, paths, NOON + seconds);
 
   it("걷고, 기다리고, 타고, 내려서 걷는다", () => {

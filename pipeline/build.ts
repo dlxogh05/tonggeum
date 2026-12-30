@@ -1,9 +1,12 @@
 /** data/raw의 원본으로 src/data의 파일을 만든다. 받아야 하는 원본이 없으면 data/schedules의 지난번 시각표를 쓴다. */
 import { existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { dayTypes, type StopsFile, type TimetableFile } from "../src/network/format.ts";
+import { readStops } from "../src/network/network.ts";
+import { packShapes, shapeCell } from "../src/shapes/format.ts";
+import { linkKey } from "../src/shapes/trace.ts";
 import { buildBasemap } from "./build/basemap.ts";
 import type { BoardFile } from "./build/boards.ts";
 import { measureDetours } from "./build/detours.ts";
@@ -14,14 +17,17 @@ import { buildGyeonggiBus } from "./build/gyeonggiBus.ts";
 import { buildIncheonBus } from "./build/incheonBus.ts";
 import { readLastTimes } from "./build/incomingBus.ts";
 import { buildPlaces } from "./build/places.ts";
+import { traceRailways } from "./build/railways.ts";
 import { refresh } from "./build/refresh.ts";
 import type { Schedule } from "./build/schedule.ts";
 import { buildSeoulBus } from "./build/seoulBus.ts";
+import { buildShapes } from "./build/shapes.ts";
 import { readStationDepths } from "./build/stationDepths.ts";
 import { BOARD_LINES, buildSeoulSubway, buildSubway } from "./build/subway.ts";
+import type { TracksFile } from "./build/tracks.ts";
 import { readTransfers } from "./build/transfers.ts";
 import { readJson } from "./collect/http.ts";
-import { dataDir, rawDir, schedulesDir, streetsDir } from "./paths.ts";
+import { dataDir, rawDir, schedulesDir, shapesDir, streetsDir, tracksFile } from "./paths.ts";
 
 const raw = (name: string) => join(rawDir, name);
 const published = (name: string) => join(dataDir, `${name}.json`);
@@ -65,9 +71,13 @@ for (const [day, timetable] of timetables) {
   if (existsSync(published(day))) assertNotShrunk(await readJson<TimetableFile>(published(day)), timetable);
 }
 
+const shapes = buildShapes(stops, timetables.map(([, timetable]) => timetable), streetsDir, await readJson<TracksFile>(tracksFile));
+const shapeOf = new Map(shapes.map(({ from, to, path }) => [linkKey(from, to), path]));
+const railways = traceRailways(subway, (from, to) => shapeOf.get(linkKey(indexOf.get(from)!, indexOf.get(to)!))!);
+
 // 정류장 번호가 어긋난 파일이 섞이지 않게, 다 만들고 확인한 뒤에 한꺼번에 쓴다.
 const files = {
-  basemap: await buildBasemap(raw("openStreetMap"), subway),
+  basemap: await buildBasemap(raw("openStreetMap"), railways),
   places: await buildPlaces(raw("openStreetMap"), raw("subwayRiders"), districts, subway.stops),
   stops,
   ...Object.fromEntries(timetables)
@@ -77,6 +87,18 @@ for (const [name, content] of Object.entries(files)) {
   await writeFile(published(name), text);
   console.log(`${name}.json: ${kilobytes(Buffer.byteLength(text))}, 압축하면 ${kilobytes(gzipSync(text).length)}`);
 }
+
+await rm(shapesDir, { recursive: true, force: true });
+await mkdir(shapesDir, { recursive: true });
+const { x, y } = readStops(stops);
+const cells = Map.groupBy(shapes, ({ from }) => shapeCell({ x: x[from], y: y[from] }));
+let packed = 0;
+for (const [cell, members] of cells) {
+  const text = JSON.stringify(packShapes(members));
+  await writeFile(join(shapesDir, `${cell}.json`), text);
+  packed += gzipSync(text).length;
+}
+console.log(`shapes: 정류장 사이 ${shapes.length.toLocaleString()}곳, ${cells.size}칸, 압축하면 ${kilobytes(packed)}`);
 
 function kilobytes(bytes: number): string {
   return `${Math.round(bytes / 1024).toLocaleString()}KB`;

@@ -1,6 +1,8 @@
+import { toDeltas } from "../../src/network/format.ts";
 import { distance, type Point } from "../../src/network/geo.ts";
 import { CELL, cellOf, tileName, UNIT, wayKinds, type PackedLine, type StreetTile, type WayKind } from "../../src/streets/format.ts";
 import type { Extract, OsmWay, Tags } from "./osmExtract.ts";
+import { packTrack, type TracksFile } from "./tracks.ts";
 
 /** 원래 선에서 이만큼(m) 벗어나지 않는 점은 지운다. */
 const STREET_TOLERANCE = 1;
@@ -35,6 +37,10 @@ const KIND_OF_HIGHWAY: Record<string, WayKind> = {
   track: "보행로",
   steps: "계단"
 };
+/** 정류장 없이 멀리 가는 버스가 다니는 길 */
+const FAST = ["motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link"];
+const RAILWAYS = ["subway", "rail", "light_rail", "monorail"];
+const SIDINGS = ["yard", "spur", "siding"];
 const FOOT_ALLOWED = ["yes", "designated", "permissive", "destination"];
 const CLOSED = ["no", "private"];
 const GREENS = { leisure: ["park", "garden", "golf_course", "playground"], landuse: ["grass", "forest", "village_green", "cemetery"], natural: ["wood", "scrub", "grassland"] };
@@ -49,12 +55,12 @@ const SPOTS: ((tags: Tags) => boolean)[] = [
 ];
 
 export const wantsWay = (tags: Tags): boolean =>
-  kindOf(tags) !== null || Boolean(tags.building) || tags.natural === "water" || isGreen(tags);
+  kindOf(tags) !== null || Boolean(tags.building) || tags.natural === "water" || isGreen(tags) || isRailway(tags);
 export const wantsNode = (tags: Tags): boolean =>
   tags.railway === "subway_entrance" || tags.highway === "crossing" || (Boolean(tags.name) && SPOTS.some((isKind) => isKind(tags)));
 
-/** 정류장이 하나라도 있는 칸과 그 둘레의 칸을 만든다. */
-export function buildStreets({ nodes, ways, placeOf }: Extract, stops: readonly Point[]): Map<string, StreetTile> {
+/** 정류장이 하나라도 있는 칸과 그 둘레의 칸을 만든다. 차가 지나는 선을 이을 때 쓸 것도 함께 모은다. */
+export function buildStreets({ nodes, ways, placeOf }: Extract, stops: readonly Point[]): { tiles: Map<string, StreetTile>; tracks: TracksFile } {
   const tiles = new Map<string, Draft>();
   for (const { x, y } of stops) {
     for (let column = cellOf(x) - 1; column <= cellOf(x) + 1; column++) {
@@ -69,19 +75,28 @@ export function buildStreets({ nodes, ways, placeOf }: Extract, stops: readonly 
   const streets = ways.filter(({ tags }) => kindOf(tags) !== null);
   const hasSignal = (node: number) => isSignal(nodes.get(node)?.tags);
   const junctions = findJunctions(streets);
+  const tracks: TracksFile = { oneways: {}, highways: [], railways: [] };
   for (const { tags, nodes: path } of streets) {
     const isSignalled = isSignal(tags) || path.some(hasSignal);
     const kind = kindOf(tags)!;
     const drawn = kind === "횡단보도" && isSignalled ? "신호등 횡단보도" : kind;
     for (const piece of splitAt(path, junctions)) {
-      const line = piece.map(placeOf);
-      tileAt(line[0])?.addWay(drawn, tags.name, simplify(line, STREET_TOLERANCE));
+      const line = simplify(piece.map(placeOf), STREET_TOLERANCE);
+      const tile = tileAt(line[0]);
+      tile?.addWay(drawn, tags.name, line, isOneway(tags));
+      // 정류장이 없는 외딴 데를 지나는 고속도로는 칸이 없다.
+      if (!tile && FAST.includes(tags.highway)) tracks.highways.push([isOneway(tags) ? 1 : 0, ...packTrack(line)]);
     }
+  }
+  const railways = ways.filter(({ tags }) => isRailway(tags));
+  const switches = findJunctions(railways);
+  for (const { nodes: path } of railways) {
+    for (const piece of splitAt(path, switches)) tracks.railways.push(packTrack(simplify(piece.map(placeOf), STREET_TOLERANCE)));
   }
 
   for (const { tags, nodes: path } of ways) {
     const isWater = tags.natural === "water";
-    if (kindOf(tags) !== null || path[0] !== path.at(-1)) continue;
+    if (kindOf(tags) !== null || path[0] !== path.at(-1) || !(tags.building || isWater || isGreen(tags))) continue;
     const ring = path.map(placeOf);
     if (tags.building) {
       if (areaOf(ring) < MIN_BUILDING) continue;
@@ -102,13 +117,17 @@ export function buildStreets({ nodes, ways, placeOf }: Extract, stops: readonly 
     if (tags.railway === "subway_entrance" && tags.ref) tileAt(place)?.addExit(place, tags.ref);
     else if (tags.name) tileAt(place)?.addSpot(tags, place);
   }
-  return new Map([...tiles].filter(([, tile]) => tile.ways.length > 0).map(([name, tile]) => [name, tile.finish()]));
+  const filled = [...tiles].filter(([, tile]) => tile.ways.length > 0);
+  for (const [name, { oneways }] of filled) if (oneways.length > 0) tracks.oneways[name] = toDeltas(oneways);
+  return { tiles: new Map(filled.map(([name, tile]) => [name, tile.finish()])), tracks };
 }
 
 /** 만들고 있는 한 칸 */
 class Draft {
   readonly origin: Point;
   readonly ways: number[][] = [];
+  /** 그은 쪽으로만 다니는 길. ways에서의 순번 */
+  readonly oneways: number[] = [];
   readonly buildings: PackedLine[] = [];
   readonly greens: PackedLine[] = [];
   readonly waters: PackedLine[] = [];
@@ -120,7 +139,8 @@ class Draft {
     this.origin = origin;
   }
 
-  addWay(kind: WayKind, name: string | undefined, line: Point[]) {
+  addWay(kind: WayKind, name: string | undefined, line: Point[], isOneway: boolean) {
+    if (isOneway) this.oneways.push(this.ways.length);
     if (name && !this.names.has(name)) this.names.set(name, this.names.size);
     this.ways.push([wayKinds.indexOf(kind), name ? this.names.get(name)! : -1, ...this.pack(line)]);
   }
@@ -165,6 +185,15 @@ function kindOf(tags: Tags): WayKind | null {
   if (CLOSED.includes(access) && !isAllowed) return "사유지 길";
   return footway === "crossing" || tags.path === "crossing" || tags.cycleway === "crossing" ? "횡단보도" : kind;
 }
+
+/** 거꾸로 그은 일방통행(-1)은 드물어서 두 쪽으로 다닌다고 둔다. */
+const isOneway = (tags: Tags): boolean =>
+  (tags.oneway === "yes" || (tags.oneway === undefined && (tags.highway === "motorway" || tags.junction === "roundabout"))) &&
+  tags["oneway:bus"] !== "no" &&
+  tags["oneway:psv"] !== "no";
+/** 손님을 태운 열차가 다니는 철길 */
+const isRailway = ({ railway, service, usage }: Tags): boolean =>
+  RAILWAYS.includes(railway) && !SIDINGS.includes(service) && usage !== "industrial" && usage !== "military";
 
 const isSignal = (tags?: Tags): boolean =>
   tags !== undefined && (Boolean(tags.crossing?.includes("traffic_signals")) || tags["crossing:signals"] === "yes" || tags.crossing === "pedestrian_signals");
@@ -233,7 +262,7 @@ function clip(ring: Point[], { x: west, y: south }: Point): Point[] {
 }
 
 /** 더글러스-포이커 */
-function simplify(line: Point[], tolerance: number): Point[] {
+export function simplify(line: Point[], tolerance: number): Point[] {
   if (line.length < 3) return line;
   const [first, last] = [line[0], line.at(-1)!];
   let furthest = 0;

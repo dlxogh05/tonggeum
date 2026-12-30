@@ -4,12 +4,14 @@ import type { Journey } from "../engine/journey.ts";
 import type { Point } from "../network/geo.ts";
 import type { Stops } from "../network/network.ts";
 import type { ServiceDay } from "../plan/clock.ts";
+import type { Trace } from "../shapes/trace.ts";
 import { useAnswer } from "../ui/useAnswer.ts";
 import type { Ends } from "../worker/messages.ts";
 
-/** 구간마다 지도에 그을 선. 걷는 구간은 골목을 따라가고, 아직 못 찾았으면 곧게 잇는다. */
+/** 구간마다 지도에 그을 선. 타는 구간은 도로나 철길을, 걷는 구간은 골목을 따라가고, 아직 못 찾았으면 곧게 잇는다. */
 export function usePaths(
   stops: Stops | null,
+  trace: Trace | null,
   day: ServiceDay,
   from: Point | null,
   home: Point | undefined,
@@ -24,11 +26,11 @@ export function usePaths(
   );
   const lines = traced.isFresh ? traced.output : null;
   return useMemo(() => {
-    if (!stops || !from || !home || !journey) return null;
-    const paths = pathsOf(stops, from, home, journey.legs);
+    if (!trace || !from || !home || !journey) return null;
+    const paths = pathsOf(trace, from, home, journey.legs);
     walks.forEach(({ leg }, i) => (paths[leg] = lines?.[i] ?? paths[leg]));
     return paths;
-  }, [stops, from, home, journey, key, lines]);
+  }, [trace, from, home, journey, key, lines]);
 }
 
 /** 바깥을 걷는 구간들. 역 안에서 갈아타는 길은 골목 자료에 없다. */
