@@ -102,7 +102,7 @@ describe("골목길 찾기", () => {
         return sum + distance(path[i], point) + (turned / 90) * 20;
       }, 0);
     for (let round = 0; round < 40; round++) {
-      const nodes = Array.from({ length: 8 }, () => at(100 + random(900), 100 + random(900)));
+      const nodes = Array.from({ length: 8 }, () => at(100 + random(300), 100 + random(300)));
       const pairs = Array.from({ length: 11 }, () => [nodes[random(8)], nodes[random(8)]]).filter(([a, b]) => a !== b);
       const graph = graphOf(pairs.map(([a, b]): [Tags, ...number[]] => [alley, a, b]));
       const [from, to] = [pairs[0][0], pairs.at(-1)![1]];

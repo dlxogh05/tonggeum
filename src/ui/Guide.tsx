@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useLive } from "../app/useLive.ts";
 import type { Journey, Ride } from "../engine/journey.ts";
-import { BRISK_WALK, chase, MARGIN, reachOf, RUNNING_PACE, SIGNAL_WAIT, type Chase } from "../guide/chase.ts";
+import { BRISK_WALK, chase, MARGIN, reachOf, RUNNING_PACE, type Chase } from "../guide/chase.ts";
 import { paceOf, speedNow, speedOverall, type Fix } from "../guide/pace.ts";
 import { stagesOf, stopsLeft, targetOf, type Stage, type Target } from "../guide/stages.ts";
 import { useAwake } from "../guide/useAwake.ts";
 import { useWalk, type Guidance } from "../guide/useWalk.ts";
 import { useWhereabouts, type Whereabouts } from "../guide/useWhereabouts.ts";
 import { distance, formatMeters, toLatLon, type Point } from "../network/geo.ts";
-import { accessSeconds, pointOf, walkMeters, type Stops } from "../network/network.ts";
+import { accessSeconds, pointOf, SIGNAL_WAIT, walkMeters, type Stops } from "../network/network.ts";
 import { shortNameOf } from "../places/gazetteer.ts";
 import { formatClock, formatDuration, formatPace, formatTime, hours } from "../plan/clock.ts";
 import type { Home } from "../plan/plan.ts";
@@ -165,7 +165,7 @@ function Boarding({ stage, stops, time, whereabouts, pace, start, isInside, onNe
 
       {hasMap && <StreetMap guidance={guidance} me={last!.place} goal={{ place: guidance.going.walk.path.at(-1)!, isHome: false, name: goalName }} />}
 
-      <Until arrival={arrival} time={time} label={`${isStation ? "열차" : "버스"}가 오기까지`} isGone={isGone} every={ride.wait}>
+      <Until arrival={arrival} time={time} label={`${isStation ? "열차" : "버스"}가 오기까지`} isGone={isGone} every={ride.every}>
         {!isGone && <Basis target={target} ride={ride} />}
       </Until>
 
@@ -261,17 +261,17 @@ function adviseOn({ verdict, spare, needed }: Chase, pace: number): ReactNode {
   return <strong>뛰어도 이 차는 놓쳐요</strong>;
 }
 
-function describeWaiting(problem: Whereabouts["problem"], last: Fix | undefined, { wait }: Ride, leave: number): string {
+function describeWaiting(problem: Whereabouts["problem"], last: Fix | undefined, { every }: Ride, leave: number): string {
   if (problem === "denied") return "브라우저에서 위치를 허용하면 페이스와 남은 거리를 재요.";
   if (problem === "unavailable") return "위치가 잡히지 않아요. 하늘이 보이는 곳에서 다시 잡혀요.";
   if (!last) return `위치를 찾는 중이에요. ${formatTime(leave)}에는 나서야 해요.`;
-  return `타는 곳에 닿으면 길어도 ${formatDuration(wait!)} 안에 와요.`;
+  return `타는 곳에 닿으면 길어도 ${formatDuration(every!)} 안에 와요.`;
 }
 
 /** 놓쳐도 되는지. 배차간격만 아는 차는 간격을 끝까지 기다린 것으로 센다. */
-function describeNext(left: number | null, { wait }: Ride): string | null {
+function describeNext(left: number | null, { every }: Ride): string | null {
   if (left !== null) return `놓쳐도 ${formatClock(left)} 뒤에 다음 차가 와요.`;
-  return wait ? `놓쳐도 길면 ${formatDuration(wait)} 안에 다음 차가 와요.` : null;
+  return every ? `놓쳐도 길면 ${formatDuration(every)} 안에 다음 차가 와요.` : null;
 }
 
 const describePace = (speed: number | null) => (speed === null ? "재는 중" : speed === 0 ? "멈춤" : formatPace(paceOf(speed)!));

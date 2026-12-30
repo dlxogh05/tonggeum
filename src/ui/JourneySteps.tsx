@@ -133,7 +133,7 @@ interface RideStepProps {
 function RideStep({ ride, readyAt, isMorning, stopNames, board, children }: RideStepProps) {
   const [isOpen, setIsOpen] = useState(false);
   const wait = ride.depart - readyAt;
-  const longest = ride.wait ?? (ride.slack > 0 ? wait + ride.slack : 0);
+  const longest = ride.every ?? (ride.slack > 0 ? wait + ride.slack : 0);
   const nameOf = (stop: number) => shortNameOf(stopNames[stop]);
   return (
     <div style={{ "--line-color": lineColors(ride.line).background } as CSSProperties}>

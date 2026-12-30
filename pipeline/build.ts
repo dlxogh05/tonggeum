@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { dayTypes, type StopsFile, type TimetableFile } from "../src/network/format.ts";
 import { buildBasemap } from "./build/basemap.ts";
+import { measureDetours } from "./build/detours.ts";
 import { readDistricts } from "./build/districts.ts";
 import { encodeDay, numberStops } from "./build/encode.ts";
 import { assertNotShrunk } from "./build/guard.ts";
@@ -17,8 +18,9 @@ import type { Schedule } from "./build/schedule.ts";
 import { buildSeoulBus } from "./build/seoulBus.ts";
 import { readStationDepths } from "./build/stationDepths.ts";
 import { buildSeoulSubway, buildSubway } from "./build/subway.ts";
+import { readTransfers } from "./build/transfers.ts";
 import { readJson } from "./collect/http.ts";
-import { dataDir, rawDir, schedulesDir } from "./paths.ts";
+import { dataDir, rawDir, schedulesDir, streetsDir } from "./paths.ts";
 
 const raw = (name: string) => join(rawDir, name);
 const published = (name: string) => join(dataDir, `${name}.json`);
@@ -46,13 +48,15 @@ const buses = {
   "인천 버스": await collectedSchedule("incheonBus", "routes.json", (dir) => buildIncheonBus(dir, incoming.lastTimes))
 };
 const schedule = merge([subway, ...Object.values(buses)]);
-const { file, indexOf } = numberStops(schedule, districts, await readStationDepths(raw("subway")));
+const transfers = await readTransfers(raw("subway"), new Set(subway.stops.map(({ id }) => id)));
+const { file, indexOf } = numberStops(schedule, districts, await readStationDepths(raw("subway")), transfers);
 console.log(`정류장 ${indexOf.size.toLocaleString()}곳, 그중 지하철역 ${file.stationLines.length}곳`);
 
 const collectedOn = Object.fromEntries(
   Object.entries({ "지하철 1~9호선": seoulSubway, ...buses, "서울에 오는 버스 막차": incoming }).map(([name, source]) => [name, source.collectedOn])
 );
 const stops: StopsFile = { collectedOn, ...file };
+stops.detours = await measureDetours(stops, streetsDir);
 const timetables = dayTypes.map((day) => [day, encodeDay(schedule, day, indexOf)] as const);
 for (const [day, timetable] of timetables) {
   if (existsSync(published(day))) assertNotShrunk(await readJson<TimetableFile>(published(day)), timetable);

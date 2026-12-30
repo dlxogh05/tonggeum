@@ -58,6 +58,10 @@ export interface StopsFile {
   stationLines: string[];
   /** 지하철역마다 승강장이 땅에서 몇 m 아래인지. 고가역은 음수고, 모르면 null */
   depths: (number | null)[];
+  /** 갈아타는 데 걸리는 시간을 잰 두 역과 그 시간(초). [역, 역, 초] */
+  transfers?: [number, number, number][];
+  /** 골목을 따라 재 보니 직선거리로 어림한 것보다 한참 도는, 걸어서 갈아타는 짝 */
+  detours?: Detours;
   names: string[];
   /** 정류장마다 있는 시·군·구. districts에서의 순번이고, 모르면 -1 */
   district: number[];
@@ -108,6 +112,28 @@ export function fromDeltas(deltas: readonly number[]): number[] {
 export function fillFromDeltas(target: Int32Array, at: number, deltas: readonly number[], scale = 1): void {
   let sum = 0;
   for (let i = 0; i < deltas.length; i++) target[at + i] = (sum += deltas[i]) * scale;
+}
+
+/** 짝마다의 두 정류장과 걷는 시간(분). 0이면 이어진 길이 없다. */
+export interface Detours {
+  /** 앞 짝과의 차이 */
+  from: number[];
+  /** from과의 차이 */
+  to: number[];
+  minutes: number[];
+}
+
+/** pairs는 [정류장, 정류장, 걷는 시간(초)]이고 첫 정류장 순서로 놓여 있다. */
+export function packDetours(pairs: readonly [number, number, number][]): Detours {
+  return {
+    from: toDeltas(pairs.map(([from]) => from)),
+    to: pairs.map(([from, to]) => to - from),
+    minutes: pairs.map(([, , seconds]) => (seconds === Infinity ? 0 : Math.ceil(seconds / 60)))
+  };
+}
+
+export function unpackDetours({ from, to, minutes }: Detours): [number, number, number][] {
+  return fromDeltas(from).map((stop, i) => [stop, stop + to[i], minutes[i] === 0 ? Infinity : minutes[i] * 60]);
 }
 
 /** 정류장마다의 공식 순번. 거의 하나씩 늘어나므로 처음 것과 건너뛴 것만 적는다. */

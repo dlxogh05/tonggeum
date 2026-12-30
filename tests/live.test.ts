@@ -196,6 +196,7 @@ const ride: Ride = {
   stops: [5, 6, 7, 8, 9],
   depart: AT + 1200,
   arrive: AT + 1800,
+  aboard: 600,
   opensAt: hours(5),
   isLast: true,
   estimated: false,

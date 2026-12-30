@@ -9,6 +9,7 @@ import {
 } from "../../src/network/format.ts";
 import { districtOf, type District } from "./districts.ts";
 import type { Schedule, Stop } from "./schedule.ts";
+import type { Transfer } from "./transfers.ts";
 
 /**
  * 정류장을 노선이 지나는 순서로 다시 번호 매긴다. 이웃한 정류장끼리 번호와 좌표가 비슷해져서 압축이 잘 된다.
@@ -17,7 +18,8 @@ import type { Schedule, Stop } from "./schedule.ts";
 export function numberStops(
   schedule: Schedule,
   districts: District[],
-  depths: ReadonlyMap<string, number>
+  depths: ReadonlyMap<string, number>,
+  transfers: readonly Transfer[]
 ): { file: Omit<StopsFile, "collectedOn">; indexOf: Map<string, number> } {
   // 세 지역이 같은 정류소 번호를 쓴다. 먼저 읽은 쪽의 이름과 좌표를 남긴다.
   const known = new Map<string, Stop>();
@@ -29,12 +31,14 @@ export function numberStops(
   const busStopIds = new Set(patterns.filter((pattern) => !isSubway(pattern)).flatMap((pattern) => pattern.stops));
   const ids = [...stationIds, ...busStopIds];
   const stops = ids.map((id) => known.get(id)!);
+  const indexOf = new Map(ids.map((id, i) => [id, i]));
 
   return {
-    indexOf: new Map(ids.map((id, i) => [id, i])),
+    indexOf,
     file: {
       stationLines: stops.slice(0, stationIds.size).map((stop) => stop.line ?? ""),
       depths: ids.slice(0, stationIds.size).map((id) => depths.get(id) ?? null),
+      transfers: transfers.map(({ from, to, seconds }) => [indexOf.get(from)!, indexOf.get(to)!, seconds]),
       names: stops.map((stop) => stop.name),
       district: stops.map((stop) => districtOf(districts, stop)),
       districts: districts.map((district) => district.name),

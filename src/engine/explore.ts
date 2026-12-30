@@ -16,6 +16,8 @@ export type Step = Walk | Boarding;
 export interface Walk {
   mode: "walk";
   seconds: number;
+  /** 뛰어갈 때의 거리 */
+  meters?: number;
 }
 
 export interface Boarding extends Service {

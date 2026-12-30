@@ -1,5 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { readJson } from "../collect/http.ts";
+import type { BoardFile } from "./boards.ts";
 
 /** 심도 파일이 줄여 쓰거나 옛 이름으로 적은 역 */
 const RENAMED: Record<string, string> = {
@@ -32,5 +34,7 @@ export async function readStationDepths(dir: string): Promise<Map<string, number
       depths.set(`${line} ${RENAMED[`${line} ${name}`] ?? name.replace(/역$/, "")}`, Number(cells[at]));
     }
   }
+  const { line, stations = {} } = await readJson<BoardFile>(join(dir, "GTX-A.json"));
+  for (const [name, { depth }] of Object.entries(stations)) depths.set(`${line} ${name.replace(/역$/, "")}`, depth);
   return depths;
 }

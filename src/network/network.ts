@@ -1,6 +1,7 @@
 import {
   COORDINATE_SCALE,
   fillFromDeltas,
+  unpackDetours,
   unpackOrder,
   type Line,
   type StopsFile,
@@ -34,7 +35,20 @@ export interface Stops {
   x: Float32Array;
   y: Float32Array;
   grid: StopGrid;
+  /** 골목을 따라 잰 길. 재지 않은 곳은 직선거리로 어림한다. */
+  strolls?: Strolls;
 }
+
+/** 골목을 따라 걷는 거리와 도중에 기다릴 신호등의 수 */
+export interface Stroll {
+  meters: number;
+  signals: number;
+}
+
+/** 잰 곳(spotKey)에서 정류장이나 다른 곳까지. 이어진 길이 없으면 null */
+export type Strolls = ReadonlyMap<string, ReadonlyMap<number | string, Stroll | null>>;
+
+export const spotKey = ({ x, y }: Point) => `${x},${y}`;
 
 /** 같은 정류장을 같은 순서로 지나는 차들의 묶음 */
 export interface Patterns {
@@ -71,7 +85,14 @@ export interface Patterns {
   boardAfter: Int32Array;
   alightAfter: Int32Array;
   estimated: Uint8Array;
+  /** 첫 정류장이 떠나고 이만큼 뒤에 차가 온다고 보고 탄다. 막차를 셈할 때는 boardAfter, 평소에는 after와 같다. */
+  comesAfter: Int32Array;
+  /** 차가 오기 이만큼(초) 전에 나가 있는다. */
+  margin: number;
 }
+
+/** 차가 조금 일찍 오거나 앞차가 조금 늦을 수 있으니 2분 먼저 나가 있는다. */
+export const BOARDING_MARGIN = 120;
 
 /** 정류장마다 지나는 묶음과 그 안에서의 순번 */
 export interface Visits {
@@ -84,7 +105,10 @@ export interface Visits {
 export interface Walks {
   start: Int32Array;
   to: Int32Array;
+  /** 막차를 놓치지 않게 넉넉히 잡은 시간 */
   seconds: Int32Array;
+  /** 평소에 걸리는 시간 */
+  usual: Int32Array;
 }
 
 /**
@@ -100,19 +124,29 @@ const PUBLISHED_LATE_SECONDS = 5 * 60;
 /** 버스 막차는 적힌 시각보다 늦게 오곤 한다. 타는 데는 괜찮지만 갈아탈 차를 놓칠 수 있어서, 내리는 시각에 더한다. */
 const BUS_LAG_SECONDS = 10 * 60;
 
-/** 직선 1m를 걷는 데 드는 시간. 시속 4.4km로 걷고, 길은 직선보다 35% 길다고 본다. */
-const WALK_SECONDS_PER_METER = 1.1;
-const DETOUR = 1.35;
+/** 걷는 빠르기(m/s). 시속 4.4km다. */
+export const WALKING_SPEED = 1.35 / 1.1;
+/** 골목을 따라 재지 않은 길은 직선보다 이만큼 길다고 본다. */
+export const DETOUR = 1.35;
+/**
+ * 신호등 하나에서 기다리는 시간. 보행신호는 2분 남짓에 한 번 30초쯤 켜지므로 아무 때나 닿으면 평균 35초쯤 기다린다.
+ * 켜져 있을 때 맞춰 뛰기도 해서 조금 줄여 잡는다.
+ */
+export const SIGNAL_WAIT = 30;
 /** 땅에서 승강장까지 1m 오르내리는 데 드는 시간. 에스컬레이터는 1초에 0.5m씩 비스듬히(30도) 움직인다. */
 const SECONDS_PER_DEPTH_METER = 4;
 /** 출구에서 개찰구를 지나 승강장까지, 오르내리는 것 말고 걷는 시간 */
 const CONCOURSE_SECONDS = 60;
 /** 깊이를 모르는 역은 이만큼으로 본다. 깊이를 아는 역 289곳의 가운데값은 17m다. */
 const USUAL_DEPTH = 15;
-/** 역 안에서 갈아탈 때 한쪽 승강장에 드는 시간. 공개된 환승 소요시간보다 넉넉하다(docs/data.md). */
-const TRANSFER_ACCESS_SECONDS = 120;
+/** 역 안에서 갈아탈 때 막차를 놓치지 않게 더 잡는 시간. 공개된 환승 소요시간보다 넉넉하다(docs/data.md). */
+const TRANSFER_SPARE_SECONDS = 240;
+/** 환승 소요시간이 공개되지 않은 역에서 평소에 갈아타는 시간. 공개된 104곳의 가운데값은 92초, 넷에 셋은 165초 안이다. */
+const USUAL_TRANSFER_SECONDS = 120;
+/** 평소에는 문이 닫히기 이만큼 전에만 승강장에 있으면 탄다고 본다. */
+const USUAL_MARGIN = 30;
 /** 갈아타려고 걷는 가장 먼 직선거리 */
-const TRANSFER_METERS = 400;
+export const TRANSFER_METERS = 400;
 /** 이름이 같은 지하철역끼리는 이만큼까지 걷는다. 서울역 경의중앙선과 공항철도는 435m 떨어져 있다. */
 const SAME_STATION_METERS = 500;
 
@@ -126,8 +160,28 @@ export function buildNetwork(stopsFile: StopsFile, timetable: TimetableFile, isL
     lines: timetable.lines,
     patterns,
     visits: indexVisits(patterns, stops.count),
-    walks: findTransfers(stops),
+    walks: findTransfers(stops, stopsFile),
     maxWalk: Infinity
+  };
+}
+
+/**
+ * 평소에 걸리는 대로 셈하는 노선망. 배차간격은 절반만 기다리고, 버스는 어림한 시각에 온다고 본다.
+ * 막차는 이것으로 셈하지 않는다. 둘에 하나는 이보다 오래 걸린다.
+ */
+export function usualNetwork(network: Network): Network {
+  const { patterns, walks } = network;
+  return {
+    ...network,
+    patterns: {
+      ...patterns,
+      every: patterns.interval.map((interval) => interval / 2),
+      lag: new Int32Array(patterns.count),
+      comesAfter: patterns.after,
+      alightAfter: patterns.after,
+      margin: USUAL_MARGIN
+    },
+    walks: { ...walks, seconds: walks.usual }
   };
 }
 
@@ -137,21 +191,30 @@ export function limitWalks(network: Network, maxWalk: number): Network {
   const start = new Int32Array(count + 1);
   const to = new Int32Array(walks.to.length);
   const seconds = new Int32Array(walks.to.length);
+  const usual = new Int32Array(walks.to.length);
   let kept = 0;
   for (let stop = 0; stop < count; stop++) {
     for (let w = walks.start[stop]; w < walks.start[stop + 1]; w++) {
       if (walks.seconds[w] > maxWalk) continue;
       to[kept] = walks.to[w];
+      usual[kept] = walks.usual[w];
       seconds[kept++] = walks.seconds[w];
     }
     start[stop + 1] = kept;
   }
-  return { ...network, walks: { start, to: to.slice(0, kept), seconds: seconds.slice(0, kept) }, maxWalk };
+  const kepts = { to: to.slice(0, kept), seconds: seconds.slice(0, kept), usual: usual.slice(0, kept) };
+  return { ...network, walks: { start, ...kepts }, maxWalk };
 }
 
-/** 직선으로 meters 안에 있으면서 걷기 한도도 넘지 않는 정류장 */
+/** 이어진 길이 있고 걷기 한도도 넘지 않는지 */
+export function canWalk(network: Network, from: number | Point, to: number | Point): boolean {
+  const seconds = walkSeconds(network, from, to);
+  return seconds < Infinity && seconds <= network.maxWalk;
+}
+
+/** 직선으로 meters 안에 있는, 걸어갈 수 있는 정류장 */
 export function stopsNear(network: Network, spot: Point, meters: number): number[] {
-  return network.grid.within(spot, meters).filter((stop) => walkSeconds(network, spot, stop) <= network.maxWalk);
+  return network.grid.within(spot, meters).filter((stop) => canWalk(network, spot, stop));
 }
 
 export function readStops({ stationLines, depths, names, district, districts, lat, lon }: StopsFile): Stops {
@@ -203,8 +266,11 @@ function readPatterns({ lines, timetables, frequencies }: TimetableFile): Patter
     after: new Int32Array(visitCount),
     boardAfter: new Int32Array(visitCount),
     alightAfter: new Int32Array(visitCount),
-    estimated: new Uint8Array(count)
+    estimated: new Uint8Array(count),
+    comesAfter: new Int32Array(0),
+    margin: BOARDING_MARGIN
   };
+  patterns.comesAfter = patterns.boardAfter;
 
   [...timetables, ...frequencies].forEach(({ line, stops }, p) => {
     patterns.line[p] = line;
@@ -275,32 +341,46 @@ function indexVisits({ count, start, stops }: Patterns, stopCount: number): Visi
   return visits;
 }
 
-function findTransfers(stops: Stops): Walks {
+function findTransfers(stops: Stops, { transfers = [], detours }: StopsFile): Walks {
   const { count, x, y, grid, names, stationLines } = stops;
   const isBothStations = (a: number, b: number) => Math.max(a, b) < stationLines.length;
   const isSameStation = (a: number, b: number) => isBothStations(a, b) && names[a] === names[b];
-  const accessBetween = (a: number, b: number) =>
-    isBothStations(a, b) ? TRANSFER_ACCESS_SECONDS * 2 : accessSeconds(stops, a) + accessSeconds(stops, b);
+  const measured = bothWays(transfers, count);
+  const longer = bothWays(detours ? unpackDetours(detours) : [], count);
   const start = new Int32Array(count + 1);
   // 정류장마다 이웃이 열 곳쯤 된다. 모자라면 두 배로 늘린다.
   let to = new Int32Array(count * 10);
   let seconds = new Int32Array(count * 10);
+  let usual = new Int32Array(count * 10);
   let found = 0;
   for (let stop = 0; stop < count; stop++) {
     const reach = stop < stationLines.length ? SAME_STATION_METERS : TRANSFER_METERS;
     grid.forEachWithin(x[stop], y[stop], reach, (neighbor, meters) => {
       if (neighbor === stop || (meters > TRANSFER_METERS && !isSameStation(stop, neighbor))) return;
+      const stroll = longer.get(stop * count + neighbor) ?? strollSeconds(guess(meters));
+      if (stroll === Infinity) return;
       if (found === to.length) {
         to = widen(to);
         seconds = widen(seconds);
+        usual = widen(usual);
       }
       to[found] = neighbor;
-      seconds[found++] = strollSeconds(meters) + accessBetween(stop, neighbor);
+      if (isBothStations(stop, neighbor)) {
+        usual[found] = measured.get(stop * count + neighbor) ?? Math.max(stroll, USUAL_TRANSFER_SECONDS);
+        seconds[found] = Math.max(stroll + TRANSFER_SPARE_SECONDS, usual[found]);
+      } else {
+        usual[found] = stroll + accessSeconds(stops, stop) + accessSeconds(stops, neighbor);
+        seconds[found] = usual[found];
+      }
+      found++;
     });
     start[stop + 1] = found;
   }
-  return { start, to: to.slice(0, found), seconds: seconds.slice(0, found) };
+  return { start, to: to.slice(0, found), seconds: seconds.slice(0, found), usual: usual.slice(0, found) };
 }
+
+const bothWays = (pairs: readonly [number, number, number][], count: number) =>
+  new Map(pairs.flatMap(([a, b, seconds]) => [[a * count + b, seconds] as const, [b * count + a, seconds] as const]));
 
 function widen(numbers: Int32Array<ArrayBuffer>): Int32Array<ArrayBuffer> {
   const wider = new Int32Array(Math.max(numbers.length * 2, 16));
@@ -310,22 +390,36 @@ function widen(numbers: Int32Array<ArrayBuffer>): Int32Array<ArrayBuffer> {
 
 /** 걷는 시간. 정류장은 번호로 받고, 지하철역이면 승강장까지 오르내리는 시간을 더한다. */
 export function walkSeconds(stops: Stops, from: number | Point, to: number | Point): number {
-  const seconds = strollSeconds(distance(pointOf(stops, from), pointOf(stops, to)));
-  return seconds + accessSeconds(stops, from) + accessSeconds(stops, to);
+  return strollSeconds(strollOf(stops, from, to)) + accessSeconds(stops, from) + accessSeconds(stops, to);
 }
 
-/** 직선으로 meters만큼 떨어진 곳까지 걷는 시간 */
-const strollSeconds = (meters: number) => Math.round(meters * WALK_SECONDS_PER_METER);
+export const strollSeconds = ({ meters, signals }: Stroll) => Math.round(meters / WALKING_SPEED + signals * SIGNAL_WAIT);
+
+/** 직선거리로 어림한 길 */
+const guess = (straight: number): Stroll => ({ meters: straight * DETOUR, signals: 0 });
+const NO_WAY: Stroll = { meters: Infinity, signals: 0 };
+
+function strollOf(stops: Stops, from: number | Point, to: number | Point): Stroll {
+  const measured = lookUp(stops.strolls, from, to) ?? lookUp(stops.strolls, to, from);
+  return measured ?? guess(distance(pointOf(stops, from), pointOf(stops, to)));
+}
+
+function lookUp(strolls: Strolls | undefined, from: number | Point, to: number | Point): Stroll | undefined {
+  if (!strolls || typeof from === "number") return undefined;
+  const stroll = strolls.get(spotKey(from))?.get(typeof to === "number" ? to : spotKey(to));
+  return stroll === null ? NO_WAY : stroll;
+}
 
 /** 실제로 걷게 될 거리 */
 export function walkMeters(stops: Stops, from: number | Point, to: number | Point): number {
-  return Math.round(distance(pointOf(stops, from), pointOf(stops, to)) * DETOUR);
+  return Math.round(strollOf(stops, from, to).meters);
 }
 
 /** 뛰어서 차를 잡으러 갈 때 걸리는 시간. pace는 1km에 몇 초인지 */
 export function dashSeconds(stops: Stops, from: number | Point, to: number | Point, pace: number): number {
   const access = (accessSeconds(stops, from) + accessSeconds(stops, to)) / 2;
-  return Math.round((walkMeters(stops, from, to) / 1000) * pace + access);
+  const { meters, signals } = strollOf(stops, from, to);
+  return Math.round((meters / 1000) * pace + signals * SIGNAL_WAIT + access);
 }
 
 export function pointOf({ x, y }: Stops, spot: number | Point): Point {

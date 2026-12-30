@@ -15,6 +15,7 @@ import { explore, stepsTo, walkOut, type Arrival, type Boarding, type Step, type
 import {
   arrival,
   departure,
+  expectedDeparture,
   firstTrip,
   isExact,
   lastTrip,
@@ -56,8 +57,12 @@ export interface Ride {
   opensAt: number;
   /** 이 차를 놓치면 같은 노선은 끝이다. */
   isLast: boolean;
-  /** 배차간격(초). 있으면 depart는 차가 오는 시각이 아니라 기다리기 시작하는 시각이다. */
+  /** 타고 가는 시간(초) */
+  aboard: number;
+  /** 언제 올지 모르는 차를 평소에 기다리는 시간(초). 있으면 depart는 차가 오는 시각이 아니라 기다리기 시작하는 시각이다. */
   wait?: number;
+  /** wait가 있을 때의 배차간격(초) */
+  every?: number;
   /** 정류장별 시각이 어림이다. */
   estimated: boolean;
   /** 추정한 depart보다 이만큼(초)까지 늦게 올 수 있다. 시각을 알면 0 */
@@ -239,32 +244,40 @@ export function delay({ leave, arrive, legs }: Journey, seconds: number): Journe
   };
 }
 
+/** 차가 늦거나 오래 기다리는 것은 갈아탈 수 있는지 볼 때만 센다. 보여 주는 시각은 평소에 걸리는 대로다. */
 export function toJourney(network: Network, { leave, steps }: Route): Journey {
-  const legs = steps.map((step) => (step.mode === "walk" ? step : toRide(network, step)));
-  // 막차가 늦는 것은 갈아탈 수 있는지 볼 때만 센다. 보여 주는 시각은 시각표 그대로다.
-  const arrive = legs.reduce((time, leg) => (leg.mode === "walk" ? time + leg.seconds : leg.arrive), leave);
-  return { leave, arrive, legs };
+  let time = leave;
+  const legs = steps.map((step): Leg => {
+    const leg = step.mode === "walk" ? step : toRide(network, step, time);
+    time = leg.mode === "walk" ? time + leg.seconds : leg.arrive;
+    return leg;
+  });
+  return { leave, arrive: time, legs };
 }
 
-function toRide(network: Network, { pattern, trip, boardAt, alightAt }: Boarding): Ride {
+function toRide(network: Network, { pattern, trip, boardAt, alightAt }: Boarding, readyAt: number): Ride {
   const { patterns } = network;
   const line = network.lines[patterns.line[pattern]];
   const stops = patterns.stops.subarray(patterns.start[pattern], patterns.start[pattern + 1]);
   const turn = patterns.turn[pattern];
-  const depart = departure(patterns, pattern, trip, boardAt);
+  const knowsTime = isExact(patterns, pattern, trip);
+  const alightedAt = expectedDeparture(patterns, pattern, trip, alightAt);
+  const aboard = alightedAt - expectedDeparture(patterns, pattern, trip, boardAt);
+  const every = patterns.interval[pattern];
+  const depart = knowsTime ? departure(patterns, pattern, trip, boardAt) : readyAt;
   const visit = patterns.start[pattern] + boardAt;
   const [first, last] = serviceHours(network, line, stops[boardAt], stops[alightAt]);
-  const knowsTime = isExact(patterns, pattern, trip);
   return {
     mode: "ride",
     line,
     towards: boardAt < turn ? stops[turn] : stops.at(-1)!,
     stops: [...stops.subarray(boardAt, alightAt + 1)],
     depart,
-    arrive: arrival(patterns, pattern, trip, alightAt) - (knowsTime ? patterns.lag[pattern] : 0),
+    arrive: knowsTime ? alightedAt : depart + every / 2 + aboard,
     opensAt: first,
-    isLast: depart === last,
-    wait: knowsTime ? undefined : patterns.every[pattern],
+    isLast: knowsTime && depart === last,
+    aboard,
+    ...(knowsTime ? {} : { wait: every / 2, every }),
     estimated: patterns.estimated[pattern] === 1,
     slack: knowsTime ? patterns.alightAfter[visit] - patterns.boardAfter[visit] : 0,
     approach: approachTo(network, pattern, boardAt),

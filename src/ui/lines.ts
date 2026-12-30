@@ -12,6 +12,7 @@ const SUBWAY_COLORS: Record<string, string> = {
   "8호선": "#e6186c",
   "9호선": "#bdb092",
   신분당선: "#d4003b",
+  "GTX-A": "#9a6292",
   수인분당선: "#fabe00",
   경의중앙선: "#77c4a3",
   경춘선: "#0c8e72",

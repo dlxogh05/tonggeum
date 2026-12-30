@@ -1,6 +1,8 @@
 import { join } from "node:path";
 import { dayTypes, type DayType } from "../../src/network/format.ts";
 import { readXlsx } from "../collect/xlsx.ts";
+import { readJson } from "../collect/http.ts";
+import { linkBoards, type BoardFile } from "./boards.ts";
 import { estimateMinutes } from "./busRun.ts";
 import { parseClock } from "./clock.ts";
 import type { FrequencySchedule, Schedule, Stop, TrainSchedule } from "./schedule.ts";
@@ -26,9 +28,14 @@ const SEOUL_LINES: Line[] = [
   { name: "9호선", stations: ["S1109"] }
 ];
 
+/** 운영사 누리집의 역별 시각표를 옮겨 적은 노선. GTX-A는 역 자리도 역사정보 파일에 없어서 함께 적혀 있다. */
+export const BOARD_LINES: Line[] = [
+  { name: "신분당선", stations: ["I11D1"] },
+  { name: "GTX-A", stations: [] }
+];
+
 /** 그 밖의 노선. trains는 운행정보 파일의 노선번호다. */
 const LINES: (Line & { trains: string[] })[] = [
-  { name: "신분당선", trains: ["I11D1"], stations: ["I11D1"] },
   { name: "수인분당선", trains: ["I28K1"], stations: ["I4105", "I28K1"] },
   { name: "경의중앙선", trains: ["I4108"], stations: ["I4108", "I4102"] },
   { name: "경춘선", trains: ["I41K2"], stations: ["I41K2", "I4108"] },
@@ -122,6 +129,12 @@ export async function buildSubway(dir: string): Promise<Schedule> {
   const stationRows = await readStationRows(dir);
   const schedule: Schedule = { stops: [], frequencies: [], trains: [] };
 
+  for (const line of BOARD_LINES) {
+    const { runs, stations } = await readJson<BoardFile>(join(dir, `${line.name}.json`));
+    const findStation = stationFinder(line, stationRows, stations);
+    schedule.trains.push(...groupTrains(line.name, linkBoards(runs), findStation));
+    schedule.stops.push(...findStation.all());
+  }
   for (const line of LINES) {
     const findStation = stationFinder(line, stationRows);
     const lineRows = line.trains.flatMap((code) => byLine.get(code) ?? []);
@@ -209,16 +222,18 @@ function fromPublished(line: keyof typeof PUBLISHED, stations: Stop[]): Frequenc
 
 const plainName = (name: string) => name.replace(/\(.*?\)/g, "").replace(/[\s·.]/g, "").replace(/역$/, "");
 
-function stationFinder(line: Line, rows: Record<string, string>[]) {
+function stationFinder(line: Line, rows: Record<string, string>[], spots: BoardFile["stations"] = {}) {
   const stations = new Map<string, Stop>();
-  const add = (row: Record<string, string>) => {
-    const name = plainName(row.역사명);
-    const id = `${line.name} ${name}`;
-    const spot = MISPLACED[id] ?? { lat: Number(row.역위도), lon: Number(row.역경도) };
-    const station = { id, name: `${name}역`, line: line.name, ...spot };
+  const addAt = (name: string, { lat, lon }: { lat: number; lon: number }) => {
+    const station = { id: `${line.name} ${name}`, name: `${name}역`, line: line.name, lat, lon };
     stations.set(name, station);
     return station;
   };
+  const add = (row: Record<string, string>) => {
+    const name = plainName(row.역사명);
+    return addAt(name, MISPLACED[`${line.name} ${name}`] ?? { lat: Number(row.역위도), lon: Number(row.역경도) });
+  };
+  for (const [name, spot] of Object.entries(spots)) addAt(plainName(name), spot);
   for (const code of line.stations) {
     for (const row of rows) {
       if (row.노선번호 === code && !stations.has(plainName(row.역사명))) add(row);

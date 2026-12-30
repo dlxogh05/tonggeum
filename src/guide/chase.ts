@@ -1,3 +1,5 @@
+import { WALKING_SPEED } from "../network/network.ts";
+
 /** 타러 가는 길에 지금 어떤지. 거리는 실제로 걷게 될 m, 시각은 초다. */
 export interface Situation {
   now: number;
@@ -29,15 +31,8 @@ export interface Chase {
   verdict: "easy" | "hurry" | "run" | "missed";
 }
 
-/** 아직 빠르기를 모를 때는 걷는 것으로 본다. 직선 1m에 1.1초, 길은 직선보다 35% 길다. */
-const WALKING = 1.35 / 1.1;
 /** 신호에 걸려 서 있어도 언제까지나 서 있는 것은 아니다. */
 const SLOWEST = 0.6;
-/**
- * 신호등 하나에서 기다리는 시간. 보행신호는 2분 남짓에 한 번 30초쯤 켜지므로 아무 때나 닿으면 평균 35초쯤 기다린다.
- * 켜져 있을 때 맞춰 뛰기도 해서 조금 줄여 잡는다.
- */
-export const SIGNAL_WAIT = 30;
 /** 1km를 이보다 빨리 가면 뛰는 것이다. */
 export const RUNNING_PACE = 8.5 * 60;
 /** 1km를 이만큼에 가면 빠른 걸음이다. 더 빨라야 하면 뛴다. */
@@ -48,7 +43,7 @@ export const MARGIN = 30;
 const PLENTY = 90;
 
 export function reachOf({ now, meters, access, waiting, speed, pace }: Situation): Reach {
-  const going = Math.max(speed ?? WALKING, SLOWEST);
+  const going = Math.max(speed ?? WALKING_SPEED, SLOWEST);
   return {
     steady: now + meters / going + waiting + (going >= 1000 / RUNNING_PACE ? access / 2 : access),
     running: now + meters / Math.max(going, 1000 / pace) + access / 2

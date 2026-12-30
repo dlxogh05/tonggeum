@@ -18,6 +18,8 @@ interface Way {
 
 export interface Junction {
   ways: Way[];
+  /** 여기서 갈 수 있는 길을 모두 더한 길이(m). 아직 세지 않았으면 0 */
+  connected: number;
 }
 
 /** 길 위의 한 자리 */
@@ -53,8 +55,13 @@ const REACH = 250;
 /** 물은 곳이 길에서 떨어진 만큼은 어떤 땅인지 몰라서 더 멀게 친다. */
 const OFF_STREET = 2;
 
+/** 이어진 길이 모두 이만큼(m)도 안 되면 다른 길과 끊긴 조각이다. 담장 안의 길처럼 이을 데가 자료에 빠져 있다. */
+const ISLAND = 3000;
+
 /** 가까운 길을 빨리 찾게 나눈 칸(m) */
 const BUCKET = 60;
+/** 두 정수를 열쇠 하나로 합친다. 글자로 합치는 것보다 빠르다. */
+const pairKey = (a: number, b: number) => (a + 2 ** 21) * 2 ** 22 + (b + 2 ** 21);
 
 export interface Destination<Id> {
   id: Id;
@@ -69,11 +76,17 @@ export interface Found<Id> {
   steps: { edge: Edge; from: number; choices: number }[];
 }
 
+/** 한 곳까지 걷는 거리(m)와 도중에 기다릴 신호등의 수 */
+export interface Stretch {
+  meters: number;
+  signals: number;
+}
+
 /** 걸을 수 있는 길을 이은 것 */
 export class StreetGraph {
-  private readonly junctions = new Map<string, Junction>();
+  private readonly junctions = new Map<number, Junction>();
   private readonly ends = new Map<Edge, [Junction, Junction]>();
-  private readonly buckets = new Map<string, Set<Edge>>();
+  private readonly buckets = new Map<number, Edge[]>();
 
   /** 받은 칸을 더한다. 칸이 달라도 같은 자리의 갈림길은 하나로 이어진다. */
   add(tile: StreetTile, column: number, row: number): void {
@@ -88,20 +101,40 @@ export class StreetGraph {
       this.ends.set(edge, ends);
       for (const key of bucketsUnder(path)) {
         const bucket = this.buckets.get(key);
-        if (bucket) bucket.add(edge);
-        else this.buckets.set(key, new Set([edge]));
+        if (!bucket) this.buckets.set(key, [edge]);
+        else if (bucket.at(-1) !== edge) bucket.push(edge);
       }
     }
   }
 
   /** from에서 가장 덜 힘들게 닿는 곳까지의 길. 이어진 길이 없으면 null */
   find<Id>(from: Point, destinations: readonly Destination<Id>[]): Found<Id> | null {
-    const start = this.footholdAt(from);
-    if (!start) return null;
-    const goals = destinations.flatMap((destination): Goal<Id>[] => {
-      const foothold = this.footholdAt(destination.place);
-      return foothold ? [{ destination, foothold }] : [];
-    });
+    const [best] = this.search([from], [destinations]);
+    return best && trace(best);
+  }
+
+  /**
+   * 한 곳에서 여러 곳까지 한 번에 잰다. 들고나는 자리가 여럿이면(역의 출구) 가장 덜 힘든 데로 간다.
+   * 덜 힘든 길이 farthest(m)를 넘거나 이어진 길이 없으면 null
+   */
+  measure(from: readonly Point[], places: readonly (readonly Point[])[], farthest: number): (Stretch | null)[] {
+    const found = this.search(from, places.map((ways) => ways.map((place) => ({ id: null, place }))), farthest);
+    return found.map((best) => best && stretchOf(best));
+  }
+
+  /** 묶음마다 그 가운데 가장 덜 힘들게 닿는 곳 */
+  private search<Id>(
+    from: readonly Point[],
+    groups: readonly (readonly Destination<Id>[])[],
+    farthest = Infinity
+  ): (Best<Id> | null)[] {
+    const best = groups.map((): Best<Id> | null => null);
+    const goals = groups.flatMap((destinations, group) =>
+      destinations.flatMap((destination): Goal<Id>[] => {
+        const foothold = this.footholdAt(destination.place);
+        return foothold ? [{ destination, foothold, group }] : [];
+      })
+    );
 
     /** 어느 길로 왔는지에 따라 꺾는 각이 달라서, 갈림길이 아니라 거기로 들어온 길마다 가장 덜 힘든 것을 남긴다. */
     const costs = new Map<Way, number>();
@@ -111,25 +144,35 @@ export class StreetGraph {
       costs.set(way, arrival.cost);
       queue.push({ junction: way.to, arrival }, arrival.cost);
     };
-    let best: { goal: Goal<Id>; last: Arrival; cost: number } | null = null;
+    /** 아직 더 나아질 수 있는 가장 먼 묶음까지의 힘 */
+    let until = farthest;
     const finish = (goal: Goal<Id>, last: Arrival) => {
       const cost = last.cost + goal.foothold.away * OFF_STREET;
-      if (cost < (best?.cost ?? Infinity)) best = { goal, last, cost };
+      if (cost >= (best[goal.group]?.cost ?? Infinity)) return;
+      best[goal.group] = { goal, last, cost };
+      until = best.reduce((most, one) => Math.max(most, one?.cost ?? Infinity), 0);
     };
 
-    const leave = (to: number, choices = 0): Arrival => ({
-      cost: costOf(start.edge, Math.abs(to - start.at)),
-      before: null,
-      step: { edge: start.edge, path: slice(start.edge.path, start.at, to), choices }
+    const starts = from.flatMap((place) => {
+      const start = this.footholdAt(place);
+      return start ? [{ place, ...start }] : [];
     });
-    const [head, tail] = this.ends.get(start.edge)!;
-    arrive(tail.ways.find(({ edge, isBackward }) => edge === start.edge && isBackward)!, leave(0));
-    arrive(head.ways.find(({ edge, isBackward }) => edge === start.edge && !isBackward)!, leave(start.edge.meters));
+    for (const { place, edge, at } of starts) {
+      const leave = (to: number): Arrival => ({
+        cost: costOf(edge, Math.abs(to - at)),
+        before: null,
+        from: place,
+        step: { edge, path: slice(edge.path, at, to), choices: 0 }
+      });
+      const [head, tail] = this.ends.get(edge)!;
+      arrive(tail.ways.find((way) => way.edge === edge && way.isBackward)!, leave(0));
+      arrive(head.ways.find((way) => way.edge === edge && !way.isBackward)!, leave(edge.meters));
+      for (const goal of goals) if (goal.foothold.edge === edge) finish(goal, leave(goal.foothold.at));
+    }
 
     const goalsAt = new Map<Junction, { goal: Goal<Id>; from: number }[]>();
     for (const goal of goals) {
-      const { edge, at } = goal.foothold;
-      if (edge === start.edge) finish(goal, leave(at));
+      const { edge } = goal.foothold;
       this.ends.get(edge)!.forEach((junction, i) => {
         goalsAt.set(junction, [...(goalsAt.get(junction) ?? []), { goal, from: i === 0 ? 0 : edge.meters }]);
       });
@@ -137,44 +180,62 @@ export class StreetGraph {
 
     for (let next = queue.pop(); next; next = queue.pop()) {
       const { junction, arrival: before } = next.item;
-      if (next.cost >= ((best as { cost: number } | null)?.cost ?? Infinity)) break;
+      if (next.cost >= Math.min(until, farthest)) break;
       const choices = junction.ways.length;
       for (const { goal, from: end } of goalsAt.get(junction) ?? []) {
         const { edge, at } = goal.foothold;
         const path = slice(edge.path, end, at);
         const cost = before.cost + turnCost(before.step.path, path) + costOf(edge, Math.abs(at - end));
-        finish(goal, { cost, before, step: { edge, path, choices } });
+        finish(goal, { cost, before, from: before.from, step: { edge, path, choices } });
       }
       for (const way of junction.ways) {
         const { edge, isBackward } = way;
         const path = isBackward ? edge.path.toReversed() : edge.path;
         const cost = before.cost + turnCost(before.step.path, path) + costOf(edge, edge.meters);
-        arrive(way, { cost, before, step: { edge, path, choices } });
+        arrive(way, { cost, before, from: before.from, step: { edge, path, choices } });
       }
     }
-    return best && trace(from, best);
+    return best;
   }
 
   private junctionAt({ x, y }: Point): Junction {
-    const key = `${Math.round(x / UNIT)},${Math.round(y / UNIT)}`;
+    const key = pairKey(Math.round(x / UNIT), Math.round(y / UNIT));
     let junction = this.junctions.get(key);
-    if (!junction) this.junctions.set(key, (junction = { ways: [] }));
+    if (!junction) this.junctions.set(key, (junction = { ways: [], connected: 0 }));
     return junction;
   }
 
-  /** 가장 가까운 길. 사유지 길은 다른 길이 멀 때만 고른다. */
+  /** 다른 길과 끊긴 조각인지 */
+  private isIsland(edge: Edge): boolean {
+    const [start] = this.ends.get(edge)!;
+    if (start.connected === 0) {
+      const reached = new Set([start]);
+      let connected = 0;
+      for (const { ways } of reached) {
+        for (const { edge, to } of ways) {
+          connected += edge.meters / 2;
+          reached.add(to);
+        }
+      }
+      for (const junction of reached) junction.connected = connected;
+    }
+    return start.connected < ISLAND;
+  }
+
+  /** 가장 가까운 길. 사유지 길과 끊긴 조각은 다른 길이 멀 때만 고른다. */
   private footholdAt(place: Point): Foothold | null {
     let best: (Foothold & { cost: number }) | null = null;
     const [column, row] = [Math.floor(place.x / BUCKET), Math.floor(place.y / BUCKET)];
     for (let ring = 0; ring * BUCKET <= REACH; ring++) {
-      if (best && best.away <= (ring - 1) * BUCKET) break;
+      if (best && best.cost <= (ring - 1) * BUCKET) break;
       for (let dx = -ring; dx <= ring; dx++) {
         for (let dy = -ring; dy <= ring; dy++) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
-          for (const edge of this.buckets.get(`${column + dx},${row + dy}`) ?? []) {
+          for (const edge of this.buckets.get(pairKey(column + dx, row + dy)) ?? []) {
             const { at, away } = nearestOn(edge.path, place);
-            const cost = away * (edge.kind === "사유지 길" ? 2 : 1);
-            if (away <= REACH && cost < (best?.cost ?? Infinity)) best = { edge, at, away, cost };
+            if (away > REACH || away >= (best?.cost ?? Infinity)) continue;
+            const cost = away * (edge.kind === "사유지 길" ? 2 : 1) + (this.isIsland(edge) ? REACH : 0);
+            if (cost < (best?.cost ?? Infinity)) best = { edge, at, away, cost };
           }
         }
       }
@@ -196,19 +257,39 @@ function turnCost(before: readonly Point[], after: readonly Point[]): number {
 interface Goal<Id> {
   destination: Destination<Id>;
   foothold: Foothold;
+  group: number;
+}
+
+interface Best<Id> {
+  goal: Goal<Id>;
+  last: Arrival;
+  cost: number;
 }
 
 interface Arrival {
   cost: number;
   before: Arrival | null;
+  /** 나선 곳 */
+  from: Point;
   step: { edge: Edge; path: readonly Point[]; choices: number };
 }
 
+function stretchOf({ goal, last }: Best<unknown>): Stretch {
+  let meters = distance(last.step.path.at(-1)!, goal.destination.place);
+  let signals = 0;
+  for (let arrival: Arrival | null = last; arrival; arrival = arrival.before) {
+    const { step, before } = arrival;
+    meters += lengthOf(step.path) + (before ? 0 : distance(last.from, step.path[0]));
+    if (step.edge.kind === "신호등 횡단보도" && before?.step.edge.kind !== "신호등 횡단보도") signals++;
+  }
+  return { meters, signals };
+}
+
 /** 닿은 곳에서 거꾸로 짚어 처음부터 이은 길을 만든다. */
-function trace<Id>(from: Point, { goal, last }: { goal: Goal<Id>; last: Arrival }): Found<Id> {
+function trace<Id>({ goal, last }: Best<Id>): Found<Id> {
   const steps: Arrival["step"][] = [];
   for (let arrival: Arrival | null = last; arrival; arrival = arrival.before) steps.unshift(arrival.step);
-  const path = [from];
+  const path = [last.from];
   const add = (point: Point) => {
     if (distance(path.at(-1)!, point) > 0.1) path.push(point);
   };
@@ -286,13 +367,13 @@ export function slice(path: readonly Point[], from: number, to: number): Point[]
   return [pointAt(path, from), ...inside, pointAt(path, to)];
 }
 
-function* bucketsUnder(path: readonly Point[]): Generator<string> {
+function* bucketsUnder(path: readonly Point[]): Generator<number> {
   for (let i = 1; i < path.length; i++) {
     const [a, b] = [path[i - 1], path[i]];
     const pieces = Math.ceil(distance(a, b) / (BUCKET / 2)) || 1;
     for (let piece = 0; piece <= pieces; piece++) {
       const share = piece / pieces;
-      yield `${Math.floor((a.x + (b.x - a.x) * share) / BUCKET)},${Math.floor((a.y + (b.y - a.y) * share) / BUCKET)}`;
+      yield pairKey(Math.floor((a.x + (b.x - a.x) * share) / BUCKET), Math.floor((a.y + (b.y - a.y) * share) / BUCKET));
     }
   }
 }

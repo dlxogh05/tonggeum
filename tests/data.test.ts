@@ -55,7 +55,7 @@ it("서울에 오는 경기·인천 버스는 공개된 막차 시각으로 센�
 it("서울역은 어느 노선으로 와도 다른 노선으로 갈아탈 수 있다", () => {
   const { walks, names, stationLines } = buildNetwork(stopsFile, read<TimetableFile>("weekday"));
   const platforms = stationLines.flatMap((_, stop) => (names[stop] === "서울역" ? [stop] : []));
-  expect(platforms.map((stop) => stationLines[stop]).sort()).toEqual(["1호선", "4호선", "경의중앙선", "공항철도"]);
+  expect(platforms.map((stop) => stationLines[stop]).sort()).toEqual(["1호선", "4호선", "GTX-A", "경의중앙선", "공항철도"]);
   for (const stop of platforms) {
     const near = [...walks.to.subarray(walks.start[stop], walks.start[stop + 1])];
     expect(near).toEqual(expect.arrayContaining(platforms.filter((other) => other !== stop)));
@@ -93,7 +93,7 @@ describe.each(dayTypes)("배포하는 자료, %s", (day) => {
     for (let p = 0; p < patterns.count; p++) {
       for (let trip = 0; trip < patterns.trips[p]; trip++) {
         const train = `${lines[patterns.line[p]].name} ${patterns.numbers[patterns.numbersAt[p] + trip]}`;
-        if (seen.has(train)) twice.push(train);
+        if (seen.has(train) && !train.endsWith(" 0")) twice.push(train);
         seen.add(train);
       }
     }

@@ -44,6 +44,8 @@ export interface Trip extends Pick<Question, "day" | "maxWalk"> {
 export interface Sighting {
   journey: Journey;
   seen: Seen;
+  /** 평소에 걸리는 대로 셈한 길인지. 막차 길이면 넉넉히 셈한다. */
+  isUsual: boolean;
 }
 
 /** 집 한 곳에 돌아가는 길 */

@@ -13,9 +13,9 @@ const MARGIN = 450;
 const asked = new Map<string, Promise<PlacedTile | null>>();
 
 /** 점들이 다 드는 칸들. 정류장이 없는 외딴 칸은 자료가 없다. */
-export async function loadStreets(places: readonly Point[]): Promise<PlacedTile[]> {
-  const columns = places.flatMap(({ x }) => [cellOf(x - MARGIN), cellOf(x + MARGIN)]);
-  const rows = places.flatMap(({ y }) => [cellOf(y - MARGIN), cellOf(y + MARGIN)]);
+export async function loadStreets(places: readonly Point[], margin = MARGIN): Promise<PlacedTile[]> {
+  const columns = places.flatMap(({ x }) => [cellOf(x - margin), cellOf(x + margin)]);
+  const rows = places.flatMap(({ y }) => [cellOf(y - margin), cellOf(y + margin)]);
   const tiles: Promise<PlacedTile | null>[] = [];
   for (let column = Math.min(...columns); column <= Math.max(...columns); column++) {
     for (let row = Math.min(...rows); row <= Math.max(...rows); row++) tiles.push(loadTile(column, row));

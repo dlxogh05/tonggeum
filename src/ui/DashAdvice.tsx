@@ -36,7 +36,7 @@ export function DashAdvice({ dash, latest, place, stops, now, pace, measuredPace
   if (run.mode !== "walk" || ride?.mode !== "ride") return null;
 
   const stop = ride.stops[0];
-  const meters = walkMeters(stops, place, stop);
+  const meters = run.meters ?? walkMeters(stops, place, stop);
   const isAtStation = stop < stops.stationLines.length && meters < AT_STATION;
   const goal = `${shortNameOf(stops.names[stop])}까지 ${formatMeters(meters)}`;
   const dashing = isAtStation ? "승강장까지 뛰면" : `${goal}를 뛰면`;

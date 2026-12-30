@@ -121,7 +121,7 @@ function useSighted(
     useMemo(() => {
       const sightings = options.flatMap((option, i) => {
         const mine = lives[i]?.mine;
-        return option && mine ? [[i, { journey: option.journey, seen: boarded(mine) }] as const] : [];
+        return option && mine ? [[i, { journey: option.journey, seen: boarded(mine), isUsual: option.kind === "now" }] as const] : [];
       });
       return trip && sightings.length > 0 ? { trip, sightings: new Map(sightings) } : null;
     }, [trip, options, lives])

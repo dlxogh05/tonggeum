@@ -1,4 +1,4 @@
-import type { Patterns } from "../network/network.ts";
+import { BOARDING_MARGIN, type Patterns } from "../network/network.ts";
 
 /*
  * 묶음 안의 차 한 대는 수 하나로 가리킨다. 클수록 늦은 차다.
@@ -8,9 +8,6 @@ import type { Patterns } from "../network/network.ts";
  * 눈앞에서 한 대를 놓치고 다음 차를 끝까지 기다린 경우로 센다. 배차간격도 모르면(every 0) 첫차와 막차만 다니는 것으로 센다.
  */
 export const NO_TRIP = -1;
-
-/** 차가 조금 일찍 오거나 앞차가 조금 늦을 수 있으니 2분 먼저 나가 있는다. */
-export const BOARDING_MARGIN = 120;
 
 /** position에 deadline까지 내려 주는 가장 늦은 차 */
 export function latestTrip(patterns: Patterns, pattern: number, position: number, deadline: number): number {
@@ -24,16 +21,15 @@ export function latestTrip(patterns: Patterns, pattern: number, position: number
   return every[pattern] === 0 ? first[pattern] : Math.max(start - every[pattern], first[pattern]);
 }
 
-/** time에 position에 서 있으면 타게 되는 차 */
+/** time에 position에 서 있으면 타게 되는 차. 마지막 차는 놓치면 끝이라 평소의 노선망에서도 넉넉히 셈한다. */
 export function nextTrip(patterns: Patterns, pattern: number, position: number, time: number): number {
-  const boardable = time + BOARDING_MARGIN;
+  const boardable = time + patterns.margin;
+  if (time + BOARDING_MARGIN > departure(patterns, pattern, lastTrip(patterns, pattern), position)) return NO_TRIP;
   if (hasTimetable(patterns, pattern)) {
-    const missed = countTrips(patterns, pattern, (trip) => timetableTime(patterns, pattern, trip, position) < boardable);
-    return missed < patterns.trips[pattern] ? missed : NO_TRIP;
+    return countTrips(patterns, pattern, (trip) => timetableTime(patterns, pattern, trip, position) < boardable);
   }
   const { first, last, every, lag } = patterns;
-  const ready = boardable - patterns.boardAfter[patterns.start[pattern] + position];
-  if (ready > last[pattern]) return NO_TRIP;
+  const ready = boardable - patterns.comesAfter[patterns.start[pattern] + position];
   if (ready <= first[pattern]) return first[pattern];
   if (every[pattern] === 0) return last[pattern];
   return ready + every[pattern] >= last[pattern] + lag[pattern] ? last[pattern] : ready;

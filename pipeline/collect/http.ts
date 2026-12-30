@@ -7,16 +7,18 @@ const RETRIES = 5;
 interface FetchOptions extends RequestInit {
   /** 응답은 200인데 본문에 오류가 적혀 오는 API가 많다. 본문이 잘못됐으면 던진다. */
   verify?: (text: string) => void;
+  /** 본문의 글자 부호. 적지 않으면 utf-8 */
+  encoding?: string;
 }
 
 /** 공공 API는 바쁠 때 5xx나 "세션이 없다"는 응답을 준다. 10초 넘게 그러기도 해서, 두 배씩 더 쉬었다가 다시 부른다. */
-export async function fetchText(url: string | URL, { verify, ...init }: FetchOptions = {}): Promise<string> {
+export async function fetchText(url: string | URL, { verify, encoding, ...init }: FetchOptions = {}): Promise<string> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= RETRIES; attempt++) {
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(60_000), ...init });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const text = await response.text();
+      const text = new TextDecoder(encoding).decode(await response.arrayBuffer());
       verify?.(text);
       return text;
     } catch (error) {

@@ -1,5 +1,5 @@
 import { distance, type Point } from "../network/geo.ts";
-import { pointOf, stopsNear, walkSeconds, type Network } from "../network/network.ts";
+import { canWalk, pointOf, stopsNear, walkSeconds, type Network } from "../network/network.ts";
 import { lastTrip, latestTrip, NO_TRIP, readyTime } from "./trips.ts";
 import { StopList, Sweep } from "./visits.ts";
 
@@ -109,7 +109,7 @@ export function findCurfews(network: Network, home: Point, deadline: number): Cu
 
 /** 차를 타지 않고 집까지 걸어갈 만한지. place는 정류장 번호여도 된다. */
 export const isStroll = (network: Network, place: number | Point, home: Point) =>
-  distance(pointOf(network, place), home) <= HOME_WALK_METERS && walkSeconds(network, place, home) <= network.maxWalk;
+  distance(pointOf(network, place), home) <= HOME_WALK_METERS && canWalk(network, place, home);
 
 /** 정류장이 아닌 곳에서 차를 0번, 1번, 2번, … 탈 때의 마지막 출발 시각 */
 export function curfewsAt(network: Network, { home, deadline, byRides }: Curfews, place: Point): number[] {

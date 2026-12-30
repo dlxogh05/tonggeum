@@ -39,7 +39,7 @@ export interface Approaching {
 /** 실시간 도착을 알려 주는 지하철 노선 */
 const LIVE_SUBWAYS = new Set([
   ...Array.from({ length: 9 }, (_, i) => `${i + 1}호선`),
-  ...["경의중앙선", "공항철도", "경춘선", "수인분당선", "신분당선", "경강선", "우이신설선", "서해선", "신림선"]
+  ...["경의중앙선", "공항철도", "경춘선", "수인분당선", "신분당선", "GTX-A", "경강선", "우이신설선", "서해선", "신림선"]
 ]);
 
 export const firstRide = ({ legs }: Journey) => legs.find((leg) => leg.mode === "ride");
@@ -110,7 +110,7 @@ export function lastCallOf({ mine, walk }: Live, leave: number, now: number): nu
 
 /** 타는 곳으로 오는 버스를 가까운 순서로 놓는다. 서지 않고 지나가는 지점에 있으면 바로 앞 정류장으로 친다. */
 function placeBuses(ride: Ride, stops: Stops, { buses }: LiveBuses, at: number): Approaching[] {
-  const { approach, towards, depart, arrive, wait = 0 } = ride;
+  const { approach, towards, aboard } = ride;
   return buses
     .map((bus) => ({ bus, position: approach.findLastIndex(({ order }) => order <= bus.order) }))
     .filter(({ position }) => position >= 0)
@@ -120,7 +120,7 @@ function placeBuses(ride: Ride, stops: Stops, { buses }: LiveBuses, at: number):
       at: approach[position].stop,
       ahead: approach.slice(position + 1).map(({ stop }) => stop),
       arrival: bus.seconds === null ? null : at + bus.seconds,
-      rideTime: arrive - depart - wait,
+      rideTime: aboard,
       towards,
       isLast: bus.isLast
     }))
