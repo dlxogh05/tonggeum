@@ -100,6 +100,12 @@
     display: none;
   }
 
+  /* 접으면 이름과 네 방법만 남는다. */
+  .app[data-picked][data-folded] .sheet {
+    max-height: 10.75rem;
+    overflow: hidden;
+  }
+
   /* 동네 목록에서는 지도에 자리를 내주고, 갈 길을 볼 때 보인다. */
   .app:not([data-picked]) .news {
     display: none;
@@ -125,6 +131,10 @@
 }
 
 @media (min-width: 60rem) {
+  .place-card .fold {
+    display: none;
+  }
+
   .app {
     grid-template:
       "side ." auto

@@ -29,6 +29,8 @@ import { countLit, type Lit } from "./lit.ts";
 import { toAreas, toFleet, toLabels, toLegs } from "./scene.ts";
 import { useCityData } from "./useCityData.ts";
 import { useCoveredEdges } from "./useCoveredEdges.ts";
+import { useFleets } from "./useFleets.ts";
+import { usePaths } from "./usePaths.ts";
 import { usePlayback } from "./usePlayback.ts";
 import { useWays } from "./useWays.ts";
 import "./App.css";
@@ -70,6 +72,7 @@ export function App({ opened }: { opened: Opened }) {
   const [choice, setChoice] = useState(FIRST_CHOICE);
   /** 골라 본 시각. null이면 지금을 따라간다. */
   const [chosenTime, setChosenTime] = useState<number | null>(null);
+  const [isFolded, setIsFolded] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const playback = usePlayback(setChosenTime);
   /** 귀갓길을 미리 가 보는 동안 흐르는 시각. 아니면 null */
@@ -123,7 +126,9 @@ export function App({ opened }: { opened: Opened }) {
     leave
   });
   const journey = option?.journey;
+  const fleets = useFleets(option, { stops: city.stops, now, boardLive });
   const live = boardLive ?? option?.live;
+  /** 처음 탈 차나, 시간표를 펼친 구간에 오는 차 */
   const fleet = useMemo(() => (live && city.stops ? toFleet(city.stops, live) : null), [live, city.stops]);
 
   const lit = useMemo(() => curfews.output && countLit(curfews.output.curfews), [curfews.output]);
@@ -133,6 +138,8 @@ export function App({ opened }: { opened: Opened }) {
     [city.places, curfews.output]
   );
   const labels = useMemo(() => (city.places ? toLabels(city.places, areas) : []), [city.places, areas]);
+  const chosenHome = homes[choice.home]?.place;
+  const paths = usePaths(city.stops, day, picked?.place ?? null, chosenHome, journey);
   const routes = useMemo(
     () =>
       city.stops && picked && everyone
@@ -140,18 +147,15 @@ export function App({ opened }: { opened: Opened }) {
             .flatMap(({ last }, i) => {
               const isChosen = i === choice.home;
               const shown = isChosen ? journey : last[0];
-              return shown ? [{ isChosen, legs: toLegs(city.stops!, picked.place, homes[i].place, shown) }] : [];
+              if (!shown) return [];
+              const lines = (isChosen && paths) || pathsOf(city.stops!, picked.place, homes[i].place, shown.legs);
+              return [{ isChosen, legs: toLegs(shown, lines) }];
             })
             .sort((a, b) => Number(a.isChosen) - Number(b.isChosen))
         : [],
-    [city.stops, picked, everyone, choice.home, journey, homes]
+    [city.stops, picked, everyone, choice.home, journey, paths, homes]
   );
 
-  const chosenHome = homes[choice.home]?.place;
-  const paths = useMemo(
-    () => (city.stops && picked && journey && chosenHome ? pathsOf(city.stops, picked.place, chosenHome, journey.legs) : null),
-    [city.stops, picked, journey, chosenHome]
-  );
   const me = previewTime !== null && journey && paths ? whereAt(journey, paths, previewTime) : null;
   const isPreviewing = me !== null;
   /** 끝까지 갔으면 집에 닿은 모습을 잠깐 보여 주고 지금으로 돌아온다. */
@@ -173,7 +177,7 @@ export function App({ opened }: { opened: Opened }) {
 
   const showFleet = useRef(() => {});
   useEffect(() => {
-    showFleet.current = () => fleet && map.current!.flyTo([fleet.vehicles[0].place, ...fleet.path], 0.3);
+    showFleet.current = () => fleet && map.current!.flyTo([fleet.vehicles[0].place, ...fleet.vehicles[0].ahead], 0.3);
   });
 
   const board = useMemo(() => {
@@ -201,10 +205,10 @@ export function App({ opened }: { opened: Opened }) {
       hasMine: isSample || plan.mine !== null,
       place: picked?.place ?? null,
       routes,
-      fleet,
+      fleets,
       me: me?.place ?? null
     }),
-    [city, curfews.output, traffic.output, labels, time, question.homes, isSample, plan.mine, picked, routes, fleet, me?.place]
+    [city, curfews.output, traffic.output, labels, time, question.homes, isSample, plan.mine, picked, routes, fleets, me?.place]
   );
 
   useEffect(() => savePlan(plan), [plan]);
@@ -317,7 +321,7 @@ export function App({ opened }: { opened: Opened }) {
   const covered = Object.fromEntries(Object.entries(padding).map(([edge, size]) => [`--covered-${edge}`, `${size}px`]));
 
   return (
-    <div className="app" data-picked={picked !== null || undefined} style={covered as CSSProperties}>
+    <div className="app" data-picked={picked !== null || undefined} data-folded={isFolded || undefined} style={covered as CSSProperties}>
       <CityMap ref={map} scene={scene} padding={padding} onPick={pickPlace} />
       <Sources collectedOn={city.collectedOn} />
 
@@ -423,6 +427,8 @@ export function App({ opened }: { opened: Opened }) {
             }
             onShare={isSample ? undefined : share}
             onRemind={remind}
+            isFolded={isFolded}
+            onFold={() => setIsFolded(!isFolded)}
             onClose={() => {
               stopPreview();
               setPicked(null);

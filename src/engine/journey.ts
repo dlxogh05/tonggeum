@@ -69,6 +69,8 @@ export interface Ride {
   slack: number;
   /** 차가 타는 곳에 오기까지 지나는 정류장. 맨 뒤가 타는 곳이다. */
   approach: Approach[];
+  /** 내리는 곳이 공식 노선에서 몇 번째 정류장인지. 지하철은 모두 0이다. */
+  alightOrder: number;
   /** 이 차 앞뒤로 다니는 같은 노선의 열차. 지하철에만 있다. */
   trains: Train[];
 }
@@ -210,7 +212,8 @@ export function retime(network: Network, { leave, legs }: Journey, home: Point, 
   const onward = findOnward(network, ride.stops.at(-1)!, home, seen.arrive);
   if (!onward) return null;
   const rest = toJourney(network, onward);
-  return { leave, arrive: rest.arrive, legs: [...legs.slice(0, first), { ...ride, ...seen, wait: undefined, slack: 0 }, ...rest.legs] };
+  const boarded = { ...ride, ...seen, aboard: seen.arrive - seen.depart, wait: undefined, slack: 0 };
+  return { leave, arrive: rest.arrive, legs: [...legs.slice(0, first), boarded, ...rest.legs] };
 }
 
 /** time에 stop에서 내려 집까지 이어 가는 길 */
@@ -281,6 +284,7 @@ function toRide(network: Network, { pattern, trip, boardAt, alightAt }: Boarding
     estimated: patterns.estimated[pattern] === 1,
     slack: knowsTime ? patterns.alightAfter[visit] - patterns.boardAfter[visit] : 0,
     approach: approachTo(network, pattern, boardAt),
+    alightOrder: patterns.order[patterns.start[pattern] + alightAt],
     trains: line.kind === "지하철" ? trainsAround(network, line, stops[boardAt], stops[alightAt], depart) : []
   };
 }

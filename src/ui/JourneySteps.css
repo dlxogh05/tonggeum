@@ -26,11 +26,6 @@
     left: 0;
     color: var(--ink-soft);
     white-space: nowrap;
-
-    & small {
-      font-size: 0.8125em;
-      font-weight: 400;
-    }
   }
 
   & strong {
@@ -181,6 +176,10 @@
     & .detail {
       color: var(--ink-dim);
       font-size: 0.875rem;
+
+      & strong {
+        color: var(--ink);
+      }
     }
   }
 }

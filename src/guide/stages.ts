@@ -1,4 +1,4 @@
-import { readyTimesOf } from "../engine/along.ts";
+import { onwardFrom } from "../engine/along.ts";
 import type { Journey, Ride } from "../engine/journey.ts";
 import { distance, type Point } from "../network/geo.ts";
 import { pointOf, type Stops } from "../network/network.ts";
@@ -13,16 +13,14 @@ export type Stage =
 
 /** 걷는 구간은 그 뒤에 탈 차를 잡는 단계에 합친다. */
 export function stagesOf(journey: Journey): Stage[] {
-  const readyTimes = readyTimesOf(journey);
   return journey.legs.flatMap((leg, i): Stage[] => {
     const next = journey.legs[i + 1];
     if (leg.mode === "walk") {
       return next ? [] : [{ kind: "home", seconds: leg.seconds }];
     }
     const from = i > 0 && journey.legs[i - 1].mode === "walk" ? i - 1 : i;
-    const onward = { ...journey, leave: readyTimes[from], legs: journey.legs.slice(from) };
     return [
-      { kind: "board", ride: leg, onward },
+      { kind: "board", ride: leg, onward: onwardFrom(journey, from) },
       { kind: "ride", ride: leg }
     ];
   });

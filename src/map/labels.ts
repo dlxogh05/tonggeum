@@ -2,6 +2,7 @@ import type { Point } from "../network/geo.ts";
 import { toScreen, type Camera, type Viewport } from "./camera.ts";
 import { LetterWidths } from "./letterWidths.ts";
 import type { Palette } from "./palette.ts";
+import type { Box } from "./streetLayer.ts";
 
 export interface Label {
   name: string;
@@ -27,14 +28,7 @@ const SIZE: Record<Label["kind"], number> = { district: 12, area: 13, neighborho
 /** 글자 둘레에 비워 두는 폭 */
 const GAP = { x: 22, y: 9 };
 
-interface Box {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-}
-
-/** 이름표를 앞에 있는 것부터 놓고, 먼저 놓은 것과 겹치면 건너뛴다. */
+/** 이름표를 앞에 있는 것부터 놓고, 먼저 놓은 것과 겹치면 건너뛴다. 놓은 자리는 taken에 더한다. */
 export class Labels {
   private readonly letterWidths = new LetterWidths();
 
@@ -45,7 +39,6 @@ export class Labels {
     palette: Palette,
     { labels, time, taken }: { labels: Iterable<Label>; time: number; taken: Box[] }
   ): void {
-    const boxes = [...taken];
     context.textAlign = "center";
     context.textBaseline = "middle";
     context.lineJoin = "round";
@@ -65,8 +58,8 @@ export class Labels {
         top: spot.y - size / 2 - GAP.y,
         bottom: spot.y + size / 2 + GAP.y
       };
-      if (boxes.some((other) => overlaps(box, other))) continue;
-      boxes.push(box);
+      if (taken.some((other) => overlaps(box, other))) continue;
+      taken.push(box);
 
       const lit = isLit(label.until, time);
       context.fillStyle = label.kind === "area" && lit ? palette.ink : palette.dim;

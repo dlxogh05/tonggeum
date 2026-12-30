@@ -4,6 +4,7 @@ import type { LiveBus, LiveBuses, LiveTrain, LiveTrains } from "../src/live/live
  * 다가오는 차가 어디쯤 왔는지 공공데이터에 물어 한 가지 꼴로 답한다. 인증키가 브라우저에 드러나지 않게 서버를 거친다.
  *
  *   GET /api/live?route=S100100025&stop=23   노선 번호와 타는 곳의 순번. 맨 앞 글자가 지역이다(S 서울 · G 경기 · I 인천).
+ *       &to=41                               내리는 곳의 순번. 붙이면 서울 버스는 거기까지 지금 얼마나 걸리는지도 답한다.
  *   GET /api/live?station=강남                지하철역
  *
  * 베르셀이 이 파일 하나만 따로 돌리므로 다른 파일은 형만 빌려 쓴다.
@@ -13,9 +14,10 @@ export default {
     const { searchParams } = new URL(request.url);
     const [, region, id] = /^([SGI])(\d{9}|ICB\d{9})$/.exec(searchParams.get("route") ?? "") ?? [];
     const stop = Number(searchParams.get("stop"));
+    const to = Number(searchParams.get("to"));
     const station = searchParams.get("station") ?? "";
     try {
-      if (region && stop > 0) return answer(await busesTo[region as Region](id, stop));
+      if (region && stop > 0) return answer(await busesTo[region as Region](id, stop, to));
       if (/^[가-힣\w().,· ]{1,20}$/.test(station)) return answer({ trains: await trainsTo(station) });
       return Response.json({ error: "route와 stop, 또는 station이 있어야 해요." }, { status: 400 });
     } catch (error) {
@@ -44,8 +46,8 @@ const FAR_STOPS = 40;
 /** 위치를 이만큼(초) 새로 알려 오지 않은 버스는 운행을 마친 것이다. 15분쯤 지나야 목록에서 사라진다. */
 const STALE_SECONDS = 5 * 60;
 
-const busesTo: Record<Region, (route: string, stop: number) => Promise<LiveBuses>> = {
-  async S(busRouteId, stop) {
+const busesTo: Record<Region, (route: string, stop: number, to: number) => Promise<LiveBuses>> = {
+  async S(busRouteId, stop, to) {
     const [arrivals, positions] = await Promise.all([
       askSeoul("arrive/getArrInfoByRouteAll", { busRouteId }),
       askSeoul("buspos/getBusPosByRtid", { busRouteId })
@@ -63,7 +65,7 @@ const busesTo: Record<Region, (route: string, stop: number) => Promise<LiveBuses
         lon: Number(gpsX),
         isLast: islastyn === "1"
       }));
-    return { buses, isOver: here?.arrmsg1 === "운행종료" };
+    return { buses, isOver: here?.arrmsg1 === "운행종료", ...(to > stop && { aboard: secondsBetween(arrivals, stop, to) }) };
   },
 
   /** 어느 차가 몇 정류장 전에 있는지만 알려 준다. */
@@ -119,6 +121,26 @@ const busesTo: Record<Region, (route: string, stop: number) => Promise<LiveBuses
     return { buses };
   }
 };
+
+/** 이보다 많은 구간을 알 때만 나머지도 그만큼 걸린다고 본다. */
+const KNOWN_ENOUGH = 0.8;
+
+/** 정류장마다 다음 두 차가 언제 닿을지 알려 준다. 같은 차가 이웃한 두 곳에 닿는 때의 차이를 이어 붙인다. */
+function secondsBetween(arrivals: Row[], from: number, to: number): number | null {
+  const byOrder = new Map(
+    arrivals.map((row) => [Number(row.staOrd), [1, 2].map((n) => ({ bus: row[`vehId${n}`], at: Number(row[`traTime${n}`]) }))])
+  );
+  const gaps = Array.from({ length: to - from }, (_, i) => {
+    const [here = [], next = []] = [byOrder.get(from + i), byOrder.get(from + i + 1)];
+    for (const { bus, at } of here) {
+      const later = at > 0 && next.find((each) => each.bus === bus);
+      if (later) return Math.max(later.at - at, 0);
+    }
+    return null;
+  }).filter((gap) => gap !== null);
+  if (gaps.length < (to - from) * KNOWN_ENOUGH) return null;
+  return Math.round((gaps.reduce((sum, gap) => sum + gap, 0) * (to - from)) / gaps.length);
+}
 
 const isComing = (order: number, stop: number) => order < stop && order >= stop - FAR_STOPS;
 

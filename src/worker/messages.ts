@@ -14,17 +14,24 @@ export interface Tasks {
   openTimetable(question: { day: ServiceDay }): Float32Array;
   /** 집마다 막차 시각과, 심야버스까지 탈 때의 시각을 구한다. 여러 집이면 정류장마다 가장 이른 시각을 남긴다. */
   findCurfews(question: Question): { curfews: StopCurfews; meetings: Meeting[] };
-  /** place에서 집마다 돌아가는 길. pace는 1km를 몇 초에 뛰는지 */
-  findWays(question: { question: Question; place: Point; pace: number }): Ways[];
+  /** place에서 집마다 돌아가는 길. pace는 1km를 몇 초에 뛰는지. isAgain은 골목을 늦게 받아 다시 묻는 것이다. */
+  findWays(question: { question: Question; place: Point; pace: number; isAgain: boolean }): Ways[];
   /** leave에 나서면 언제 집에 닿는지. 갈 수 없으면 null */
   findDeparture(question: { trip: Trip; leave: number }): Journey | null;
   /** 처음 타는 차가 실제로 오는 시각을 알 때 다시 셈한 길. 갈아탈 차를 놓치면 null */
   findSighted(question: { trip: Trip; sightings: Map<number, Sighting> }): Map<number, Journey | null>;
   /** 막차를 놓치고 missedAt부터 할 수 있는 것. 급할 때라 걷기 한도는 따지지 않는다. */
   findFallback(question: { trip: Trip; tomorrow: ServiceDay; missedAt: number }): Fallback;
+  /** place와 집 둘레의 골목을 다 잴 때까지 기다린다. 오래 걸려서 그사이의 답이 어림한 것이면 true */
+  waitForStreets(question: { day: ServiceDay; place: Point; homes: readonly Point[] }): boolean;
+  /** 걷는 구간마다 골목을 따라 지도에 그릴 선. 찾지 못한 구간은 null */
+  traceStrolls(question: { day: ServiceDay; ends: Ends[] }): (Point[] | null)[];
   /** 정류장 from에서 to까지 가는 이 노선의 그날 시각표 */
   findDepartures(question: { day: ServiceDay; line: Line; from: number; to: number }): Departures;
 }
+
+/** 걷는 구간의 두 끝. 정류장 번호이거나 지도의 한 점이다. */
+export type Ends = [from: number | Point, to: number | Point];
 
 export interface Question {
   day: ServiceDay;

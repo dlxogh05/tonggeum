@@ -12,6 +12,13 @@ export function readyTimesOf({ leave, legs }: Journey): number[] {
   });
 }
 
+/** 앞의 구간을 다 지나고 leg번째부터 남은 길 */
+export const onwardFrom = (journey: Journey, leg: number): Journey => ({
+  ...journey,
+  leave: readyTimesOf(journey)[leg],
+  legs: journey.legs.slice(leg)
+});
+
 /** 구간마다 지나는 곳. 걷는 구간은 두 끝만 있다. */
 export function pathsOf(stops: Stops, from: Point, home: Point, legs: readonly Leg[]): Point[][] {
   const rides = legs.map((leg) => (leg.mode === "ride" ? leg.stops.map((stop) => pointOf(stops, stop)) : null));

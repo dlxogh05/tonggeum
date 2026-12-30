@@ -33,7 +33,6 @@ interface Props {
 export function JourneySteps(props: Props) {
   const { journey, from, home, isDash = false, stops, live = null, board, activeLeg, onRemind } = props;
   const { legs } = journey;
-  const isEstimated = legs.some((leg) => leg.mode === "ride" && leg.estimated);
   const readyTimes = readyTimesOf(journey);
   const first = firstRide(journey);
   const stopNames = stops?.names ?? [];
@@ -68,7 +67,7 @@ export function JourneySteps(props: Props) {
         </li>
       ))}
       <li className="end home">
-        <Time at={journey.arrive} isEstimated={isEstimated} />
+        <time>{formatTime(journey.arrive)}</time>
         <strong>
           <Icon name="house" /> {home}
         </strong>
@@ -91,16 +90,7 @@ interface Descent {
   depth: number | null;
 }
 
-function Time({ at, isEstimated }: { at: number; isEstimated: boolean }) {
-  return (
-    <time>
-      {formatTime(at)}
-      {isEstimated && <small>쯤</small>}
-    </time>
-  );
-}
-
-const minutesOf = (seconds: number) => Math.max(Math.round(seconds / 60), 1);
+export const minutesOf = (seconds: number) => Math.max(Math.round(seconds / 60), 1);
 
 function WalkStep({ walk, isRunning, descent }: { walk: Walk; isRunning: boolean; descent: Descent | null }) {
   return (
@@ -138,7 +128,7 @@ function RideStep({ ride, readyAt, isMorning, stopNames, board, children }: Ride
   return (
     <div style={{ "--line-color": lineColors(ride.line).background } as CSSProperties}>
       <p className="board">
-        <Time at={ride.depart} isEstimated={ride.estimated && !ride.wait} />
+        <time>{formatTime(ride.depart)}</time>
         <strong>{nameOf(ride.stops[0])}</strong>
       </p>
       <p className="line">
@@ -148,7 +138,7 @@ function RideStep({ ride, readyAt, isMorning, stopNames, board, children }: Ride
         {longest >= LONG_WAIT
           ? `길면 ${formatDuration(longest)} 기다려요 · `
           : wait >= LONG_WAIT && `${formatDuration(wait)} 기다려요 · `}
-        {ride.stops.length - 1}개 {ride.line.kind === "지하철" ? "역" : "정류장"}
+        <strong>{formatDuration(minutesOf(ride.aboard) * 60)} 타요</strong> · {ride.stops.length - 1}개 {ride.line.kind === "지하철" ? "역" : "정류장"}
       </p>
       {children}
       {board && (
@@ -158,7 +148,7 @@ function RideStep({ ride, readyAt, isMorning, stopNames, board, children }: Ride
       )}
       {isOpen && board}
       <p className="alight">
-        <Time at={ride.arrive} isEstimated={ride.estimated} />
+        <time>{formatTime(ride.arrive)}</time>
         {nameOf(ride.stops.at(-1)!)}
       </p>
     </div>

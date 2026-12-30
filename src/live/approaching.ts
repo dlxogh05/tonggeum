@@ -8,6 +8,8 @@ import { isSameStation, liveNameOf } from "./stations.ts";
 /** 처음 탈 차가 지금 어디쯤 있는지 */
 export interface Live {
   ride: Ride;
+  /** 차들의 자리를 본 시각(초) */
+  at: number;
   /** 타는 곳까지 가는 데 걸리는 시간 */
   walk: number;
   /** 가까운 차가 앞에 온다. */
@@ -45,9 +47,9 @@ const LIVE_SUBWAYS = new Set([
 export const firstRide = ({ legs }: Journey) => legs.find((leg) => leg.mode === "ride");
 
 /** 이 차가 어디쯤 왔는지 api/live에 물을 말. 알 수 없는 노선이면 null */
-export function liveQuery({ line, approach }: Ride, { names }: Stops): string | null {
+export function liveQuery({ line, approach, alightOrder }: Ride, { names }: Stops): string | null {
   const { stop, order } = approach.at(-1)!;
-  if (line.route) return `route=${line.route}&stop=${order}`;
+  if (line.route) return `route=${line.route}&stop=${order}${line.route.startsWith("S") ? `&to=${alightOrder}` : ""}`;
   return LIVE_SUBWAYS.has(line.name) ? `station=${encodeURIComponent(liveNameOf(line.name, names[stop]))}` : null;
 }
 
@@ -82,7 +84,11 @@ export function look(
 ): Live {
   const ride = legs.find((leg) => leg.mode === "ride")!;
   const walk = legs[0].mode === "walk" ? legs[0].seconds : 0;
-  const vehicles = "buses" in answer ? placeBuses(ride, stops, answer, at) : placeTrains(ride, stops, answer, at);
+  // 막차를 셈할 때는 길이 뚫려 있어도 시각표보다 빨리 내린다고 보지 않는다.
+  const vehicles =
+    "buses" in answer
+      ? placeBuses(ride, stops, answer, at, Math.max(aboardNow(ride, answer), canLeaveEarlier ? ride.aboard : 0))
+      : placeTrains(ride, stops, answer, at);
   const isMyLast = (vehicle: Approaching) => isLastOf(ride, vehicle);
 
   // 뒤에 오는 급행이 먼저 내려 주기도 한다.
@@ -95,7 +101,7 @@ export function look(
     vehicles.find((vehicle) => canLeaveEarlier && isMyLast(vehicle) && canCatch(vehicle, at + walk)) ??
     null;
   const isOver = "isOver" in answer && answer.isOver === true && at > ride.opensAt + OPENING;
-  return { ride, walk, vehicles, mine, isGone: !mine && (isOver || vehicles.slice(-1).some(isMyLast)) };
+  return { ride, at, walk, vehicles, mine, isGone: !mine && (isOver || vehicles.slice(-1).some(isMyLast)) };
 }
 
 /** 실시간으로 보고 나설 때 두는 여유 */
@@ -108,9 +114,16 @@ export function lastCallOf({ mine, walk }: Live, leave: number, now: number): nu
   return Math.max(now > leave ? until : Math.min(until, leave), now);
 }
 
+/** 지금 도로 사정으로 타고 가는 시간. 시각표와 이만큼 넘게 다르면 잘못 알려 온 것으로 본다. */
+const PLAUSIBLE = { least: 0.5, most: 3 };
+
+function aboardNow({ aboard }: Ride, { aboard: now }: LiveBuses): number {
+  return now && now >= aboard * PLAUSIBLE.least && now <= aboard * PLAUSIBLE.most ? now : aboard;
+}
+
 /** 타는 곳으로 오는 버스를 가까운 순서로 놓는다. 서지 않고 지나가는 지점에 있으면 바로 앞 정류장으로 친다. */
-function placeBuses(ride: Ride, stops: Stops, { buses }: LiveBuses, at: number): Approaching[] {
-  const { approach, towards, aboard } = ride;
+function placeBuses(ride: Ride, stops: Stops, { buses }: LiveBuses, at: number, rideTime: number): Approaching[] {
+  const { approach, towards } = ride;
   return buses
     .map((bus) => ({ bus, position: approach.findLastIndex(({ order }) => order <= bus.order) }))
     .filter(({ position }) => position >= 0)
@@ -120,7 +133,7 @@ function placeBuses(ride: Ride, stops: Stops, { buses }: LiveBuses, at: number):
       at: approach[position].stop,
       ahead: approach.slice(position + 1).map(({ stop }) => stop),
       arrival: bus.seconds === null ? null : at + bus.seconds,
-      rideTime: aboard,
+      rideTime,
       towards,
       isLast: bus.isLast
     }))

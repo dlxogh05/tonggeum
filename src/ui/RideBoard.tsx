@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { useLive } from "../app/useLive.ts";
-import { readyTimesOf } from "../engine/along.ts";
+import { onwardFrom } from "../engine/along.ts";
 import type { Journey, Ride } from "../engine/journey.ts";
 import type { Live } from "../live/approaching.ts";
 import type { StopsFile } from "../network/format.ts";
@@ -53,10 +53,10 @@ export function RideBoard({ journey, leg, known, stops, day, shift, now, collect
 
   const isKnown = known !== null;
   // 이 차를 타는 데서 시작하는 나머지 길로 묻는다.
-  const options = useMemo<(Option | null)[]>(() => {
-    const onward = { ...journey, leave: readyTimesOf(journey)[leg], legs: journey.legs.slice(leg) };
-    return [isKnown ? null : { kind: "last", journey: onward }];
-  }, [isKnown, journey, leg]);
+  const options = useMemo<(Option | null)[]>(
+    () => [isKnown ? null : { kind: "last", journey: onwardFrom(journey, leg) }],
+    [isKnown, journey, leg]
+  );
   const reach = line.kind === "지하철" ? TRAIN_REACH : BUS_REACH;
   const [own] = useLive(options, { stops, now, watched: "last", within: reach });
   const live = known ?? own;
@@ -86,13 +86,13 @@ export function RideBoard({ journey, leg, known, stops, day, shift, now, collect
 }
 
 function describeSilence(left: number, reach: number): string {
-  if (left >= reach) return `타기 ${formatDuration(reach)} 전부터 어디쯤 왔는지 보여요.`;
-  return "지금 어디쯤 왔는지는 알 수 없어요.";
+  if (left >= reach) return `타기 ${formatDuration(reach)} 전부터 어디까지 왔는지 보여요.`;
+  return "지금 어디까지 왔는지는 알 수 없어요.";
 }
 
 /** 첫차와 막차만 알려진 노선이면 그 둘과 간격을, 아니면 내가 탈 차의 앞뒤를 보인다. */
 function Times({ times, every, ride }: { times: number[]; every: [number, number] | null; ride: Ride }) {
-  const { depart, slack, estimated } = ride;
+  const { depart, slack } = ride;
   if (times.length === 0) return null;
   if (every) {
     const [often, seldom] = every.map(formatDuration);
@@ -100,7 +100,6 @@ function Times({ times, every, ride }: { times: number[]; every: [number, number
       <p className="service">
         첫차 <time>{formatTime(times[0])}</time> · {often === seldom ? often : `${often}~${seldom}`}마다 · 막차{" "}
         <time>{formatTime(times.at(-1)!)}</time>
-        {estimated && "쯤"}
       </p>
     );
   }
@@ -123,10 +122,13 @@ function Times({ times, every, ride }: { times: number[]; every: [number, number
 }
 
 const NUMBERED_SUBWAY = /^\d호선$/;
+/** 운영사 누리집에서 시각표를 받은 노선 */
+const OWN_BOARDS = ["신분당선", "GTX-A"];
 
 /** 누가 낸 시각표인지. what은 자료를 받은 날을 찾는 이름이다. */
 function sourceOf({ line }: Ride): { who: string; what: string } {
   if (line.kind === "지하철") {
+    if (OWN_BOARDS.includes(line.name)) return { who: `${line.name} 누리집`, what: line.name };
     return NUMBERED_SUBWAY.test(line.name)
       ? { who: "서울교통공사", what: "지하철 1~9호선" }
       : { who: "국가철도공단", what: "그 밖의 지하철" };

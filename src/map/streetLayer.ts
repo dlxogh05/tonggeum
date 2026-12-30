@@ -101,8 +101,6 @@ export class StreetLayer {
   drawGround(context: CanvasRenderingContext2D, view: View, palette: Palette): void {
     const { zoom } = view;
     context.save();
-    context.fillStyle = palette.land;
-    context.fillRect(0, 0, view.width, view.height);
     enter(context, view);
     context.fillStyle = palette.green;
     context.fill(this.greens);
@@ -129,15 +127,14 @@ export class StreetLayer {
     context.restore();
   }
 
-  /** 글자는 지도를 돌려도 바로 선다. 앞에 놓은 것과 겹치면 건너뛴다. */
-  drawNames(context: CanvasRenderingContext2D, view: View, palette: Palette, taken: readonly Box[]): void {
+  /** 글자는 지도를 돌려도 바로 선다. taken과 겹치면 건너뛰고, 놓은 자리는 taken에 더한다. */
+  drawNames(context: CanvasRenderingContext2D, view: View, palette: Palette, taken: Box[]): void {
     const { zoom } = view;
-    const boxes = [...taken];
     const claim = (spot: Point, width: number, height: number): boolean => {
       const box = { left: spot.x - width / 2, right: spot.x + width / 2, top: spot.y - height / 2, bottom: spot.y + height / 2 };
       if (box.right < 0 || box.left > view.width || box.bottom < 0 || box.top > view.height) return false;
-      if (boxes.some((other) => box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom)) return false;
-      boxes.push(box);
+      if (taken.some((other) => box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom)) return false;
+      taken.push(box);
       return true;
     };
     context.save();

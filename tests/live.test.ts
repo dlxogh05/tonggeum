@@ -5,6 +5,7 @@ import type { Train } from "../src/engine/trains.ts";
 import { lastCallOf, liveQuery, look } from "../src/live/approaching.ts";
 import type { LiveBuses, LiveTrain, LiveTrains } from "../src/live/live.ts";
 import { isSameStation } from "../src/live/stations.ts";
+import type { Fleet } from "../src/map/fleets.ts";
 import type { Stops } from "../src/network/network.ts";
 import { hours } from "../src/plan/clock.ts";
 
@@ -70,6 +71,23 @@ describe("실시간 정보를 묻는 서버 함수", () => {
         { id: "13", order: 12, seconds: null, isLast: false, ...place }
       ]
     });
+  });
+
+  it("서울 버스는 내리는 곳까지 지금 얼마나 걸리는지 이웃한 정류장의 도착 시각으로 셈한다", async () => {
+    const at = (staOrd: number, [vehId1, traTime1]: [string, number], [vehId2, traTime2]: [string, number] = ["0", 0]) => ({
+      staOrd: `${staOrd}`, vehId1, traTime1: `${traTime1}`, vehId2, traTime2: `${traTime2}`
+    });
+    const answerRows = (itemList: unknown[]) =>
+      answerWith({
+        getArrInfoByRouteAll: { msgHeader: { headerCd: "0" }, msgBody: { itemList } },
+        getBusPosByRtid: { msgHeader: { headerCd: "4" }, msgBody: { itemList: null } }
+      });
+    // 31을 지난 앞차가 있어 31에서는 뒤차만, 32부터는 둘 다 보인다.
+    answerRows([at(30, ["뒤", 60]), at(31, ["뒤", 150]), at(32, ["앞", 20], ["뒤", 270]), at(33, ["앞", 110], ["뒤", 360])]);
+    expect((await ask("route=S100100025&stop=30&to=33")).body.aboard).toBe(90 + 120 + 90);
+    // 다섯 구간 가운데 셋을 모르면 답하지 않는다.
+    answerRows([at(30, ["뒤", 60]), at(31, ["뒤", 150]), at(32, ["뒤", 270]), at(33, ["0", 0]), at(34, ["0", 0])]);
+    expect((await ask("route=S100100025&stop=30&to=35")).body.aboard).toBeNull();
   });
 
   it("서울 버스가 운행을 마쳤는지 알려 준다", async () => {
@@ -202,6 +220,7 @@ const ride: Ride = {
   estimated: false,
   slack: 0,
   approach: [0, 1, 2, 3, 4, 5].map((stop) => ({ stop, order: stop + 1 })),
+  alightOrder: 10,
   trains: []
 };
 /** 정류장까지 5분 걷는다. */
@@ -221,6 +240,15 @@ describe("다가오는 차 가운데 내가 탈 차", () => {
     const { vehicles, mine } = lookAt({ buses: [bus(1, null), bus(3, 1100), bus(5, 200)] });
     expect(vehicles.map(({ ahead }) => ahead.length)).toEqual([1, 3, 5]);
     expect(mine).toMatchObject({ ahead: [3, 4, 5], arrival: AT + 1100, rideTime: 600, place: { x: 2000, y: 0 } });
+  });
+
+  it("길이 막히면 늦게 내리는 것으로 보고, 뚫려 있어도 막차는 시각표대로 내리는 것으로 본다", () => {
+    const rideTimeOf = (aboard: number, canLeaveEarlier: boolean) =>
+      lookAt({ buses: [bus(3, 1100)], aboard }, { canLeaveEarlier }).mine?.rideTime;
+    expect([rideTimeOf(900, true), rideTimeOf(900, false)]).toEqual([900, 900]);
+    expect([rideTimeOf(500, true), rideTimeOf(500, false)]).toEqual([600, 500]);
+    // 말이 안 되는 답은 버린다.
+    expect([rideTimeOf(100, false), rideTimeOf(6000, false)]).toEqual([600, 600]);
   });
 
   it("타는 곳을 지나간 차와 너무 멀리 있는 차는 뺀다", () => {
@@ -342,7 +370,8 @@ describe("지하철", () => {
     expect(query("5호선", "올림픽공원역")).toBe(`station=${encodeURIComponent("올림픽공원(한국체대)")}`);
     expect(query("9호선", "올림픽공원역")).toBe(`station=${encodeURIComponent("올림픽공원")}`);
     expect(query("에버라인", "기흥역")).toBeNull();
-    expect(liveQuery(ride, stops)).toBe("route=S100100025&stop=6");
+    expect(liveQuery(ride, stops)).toBe("route=S100100025&stop=6&to=10");
+    expect(liveQuery({ ...ride, line: { ...ride.line, route: "G234000026" } }, stops)).toBe("route=G234000026&stop=6");
   });
 
   it("이름이 다르게 적혀도 같은 역인 줄 안다", () => {
@@ -350,5 +379,32 @@ describe("지하철", () => {
     expect(isSameStation("6호선", "응암역", "응암순환(상선)")).toBe(true);
     expect(isSameStation("8호선", "천호역", "천호(풍납토성)")).toBe(true);
     expect(isSameStation("2호선", "신촌역", "신천")).toBe(false);
+  });
+});
+
+describe("지도에서 움직이는 차", async () => {
+  // Node에는 캔버스가 없다.
+  vi.stubGlobal("Path2D", class {});
+  const { Fleets } = await import("../src/map/fleets.ts");
+  const fleet = (x: number, seconds: number | null, seenAt: number): Fleet => ({
+    ...{ label: "146", background: "", color: "", isTrain: false, hasMine: true, seenAt },
+    vehicles: [{ id: "1", place: { x, y: 0 }, ahead: [{ x: 500, y: 0 }, { x: 1000, y: 0 }], seconds }]
+  });
+  const xAt = (fleets: InstanceType<typeof Fleets>, now: number) => fleets.placedAt(now)[0].vehicles[0].path[0].x;
+
+  it("답이 없는 동안 도착 예정에 맞춰 가고, 90초가 지나면 멈춘다", () => {
+    const fleets = new Fleets();
+    fleets.change([fleet(0, 200, 0)], 0);
+    expect(xAt(fleets, 30_000)).toBeCloseTo(150);
+    expect(xAt(fleets, 90_000)).toBeCloseTo(450);
+    expect(xAt(fleets, 300_000)).toBeCloseTo(450);
+  });
+
+  it("어림보다 덜 온 답을 받아도 뛰지 않고 옮겨 간다", () => {
+    const fleets = new Fleets();
+    fleets.change([fleet(0, 200, 0)], 0);
+    fleets.change([fleet(200, 200, 60_000)], 60_000);
+    expect(xAt(fleets, 60_000)).toBeCloseTo(300);
+    expect(xAt(fleets, 65_000)).toBeCloseTo(220);
   });
 });

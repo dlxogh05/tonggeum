@@ -36,6 +36,15 @@ export function graphOf(tiles: readonly PlacedTile[]): StreetGraph {
   return graph;
 }
 
+/** 걷는 길을 지도에 그릴 선. 이어진 길이 없으면 null */
+export async function traceStroll(stops: Stops, from: number | Point, to: number | Point): Promise<Point[] | null> {
+  const ends = [pointOf(stops, from), pointOf(stops, to)];
+  const tiles = await loadStreets(ends);
+  const goals = startsOf(tiles, stops, to).map((place) => ({ id: null, place }));
+  const found = graphOf(tiles).find(startsOf(tiles, stops, from), goals);
+  return found && [ends[0], ...found.path, ends[1]];
+}
+
 const stationsAt = (stops: Stops, place: Point) =>
   stops.grid.within(place, AT_STATION).filter((stop) => stop < stops.stationLines.length);
 

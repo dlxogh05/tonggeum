@@ -3,6 +3,8 @@ export interface LiveBuses {
   buses: LiveBus[];
   /** 오늘 운행이 끝났는지. 인천 버스는 알려 주지 않는다. */
   isOver?: boolean;
+  /** 지금 도로 사정으로 타는 곳에서 내리는 곳까지 걸리는 시간(초). 서울 버스만 알려 주고, 모르면 null */
+  aboard?: number | null;
 }
 export interface LiveTrains {
   trains: LiveTrain[];

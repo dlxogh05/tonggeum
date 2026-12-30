@@ -1,0 +1,31 @@
+.journey-bar {
+  display: flex;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  background: var(--surface-raised);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+  white-space: nowrap;
+
+  & li {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    padding-inline: 0.375rem;
+  }
+
+  & .walk {
+    color: var(--ink-soft);
+  }
+
+  & .ride {
+    border-radius: 0.75rem;
+  }
+
+  & .icon {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+}

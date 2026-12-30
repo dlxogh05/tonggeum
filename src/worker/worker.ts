@@ -9,7 +9,7 @@ import { findDash, findFirstRoute } from "../engine/rescue.ts";
 import { distance, toPlane, type Point } from "../network/geo.ts";
 import { buildNetwork, limitWalks, spotKey, usualNetwork, type Network, type Stroll } from "../network/network.ts";
 import { hours, type ServiceDay } from "../plan/clock.ts";
-import { measureStrolls } from "../streets/strolls.ts";
+import { measureStrolls, traceStroll } from "../streets/strolls.ts";
 import type { Input, Output, Question, TaskName, TaskRequest, TaskResponse } from "./messages.ts";
 
 const tasks: { [T in TaskName]: (input: Input<T>) => Promise<Output<T>> } = {
@@ -72,6 +72,15 @@ const tasks: { [T in TaskName]: (input: Input<T>) => Promise<Output<T>> } = {
     // 첫차가 더 일찍 데려다주면 밤에 헤맬 까닭이 없다.
     return { next: next && next.arrive <= (first?.arrive ?? Infinity) ? next : null, first };
   },
+  async waitForStreets({ day, place, homes }) {
+    const startedAt = performance.now();
+    await measureAround(day, place, homes, Infinity);
+    return performance.now() - startedAt >= PATIENCE;
+  },
+  async traceStrolls({ day, ends }) {
+    const stops = await openNetwork(day);
+    return Promise.all(ends.map(([from, to]) => traceStroll(stops, from, to).catch(() => null)));
+  },
   async findDepartures({ day, line, from, to }) {
     return findDepartures(await openNetwork(day), line, from, to);
   }
@@ -110,7 +119,7 @@ const STROLL_LIMIT = 40;
 const PATIENCE = 4000;
 
 /** place와 집 둘레의 골목을 따라 재 둔다. 집까지 걸을 수도 있으니 place에서 집까지도 잰다. */
-async function measureAround(day: ServiceDay, place: Point, homes: readonly Point[] = []): Promise<void> {
+async function measureAround(day: ServiceDay, place: Point, homes: readonly Point[] = [], patience = PATIENCE): Promise<void> {
   const stops = await openNetwork(day);
   const measure = (from: Point, others: readonly Point[]) => {
     const key = spotKey(from);
@@ -135,8 +144,8 @@ async function measureAround(day: ServiceDay, place: Point, homes: readonly Poin
     return answer;
   };
   const isNear = (home: Point) => distance(place, home) <= HOME_WALK_METERS;
-  const patience = new Promise((resolve) => setTimeout(resolve, PATIENCE));
-  await Promise.race([Promise.all([measure(place, homes.filter(isNear)), ...homes.map((home) => measure(home, []))]), patience]);
+  const measured = Promise.all([measure(place, homes.filter(isNear)), ...homes.map((home) => measure(home, []))]);
+  await (patience === Infinity ? measured : Promise.race([measured, new Promise((resolve) => setTimeout(resolve, patience))]));
 }
 
 /** 고쳐 만든 노선망은 원래 노선망이 있는 동안 남겨 둔다. */

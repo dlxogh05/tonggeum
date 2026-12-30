@@ -113,6 +113,8 @@ export class StreetView {
     this.drawnAt = now;
 
     context.setTransform(scale, 0, 0, scale, 0, 0);
+    context.fillStyle = palette.land;
+    context.fillRect(0, 0, width, height);
     scene.layer.drawGround(context, view, palette);
     this.drawPath(view, scene);
     const goal = project(view, scene.goal.place);

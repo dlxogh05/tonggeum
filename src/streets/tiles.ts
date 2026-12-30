@@ -23,7 +23,7 @@ export async function loadStreets(places: readonly Point[], margin = MARGIN): Pr
   return (await Promise.all(tiles)).filter((tile) => tile !== null);
 }
 
-function loadTile(column: number, row: number): Promise<PlacedTile | null> {
+export function loadTile(column: number, row: number): Promise<PlacedTile | null> {
   const name = tileName(column, row);
   let answer = asked.get(name);
   if (!answer) {

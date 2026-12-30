@@ -36,9 +36,14 @@ export interface Shown {
 
 /** place에서 집에 가는 여러 방법을 작업자에게 물어 모은다. */
 export function useWays({ stops, question, tomorrow, place, choice, pace, now, leave }: Situation): Shown {
+  const streets = useAnswer(
+    "waitForStreets",
+    useMemo(() => place && { day: question.day, place, homes: question.homes }, [question, place])
+  );
+  const isAgain = streets.isFresh && streets.output === true;
   const journeys = useAnswer(
     "findWays",
-    useMemo(() => place && { question, place, pace }, [question, place, pace])
+    useMemo(() => place && { question, place, pace, isAgain }, [question, place, pace, isAgain])
   );
   const everyone = journeys.to?.question === question && journeys.to.place === place ? journeys.output : null;
   const ways = everyone?.[choice.home] ?? null;

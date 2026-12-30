@@ -4,11 +4,13 @@ import type { Point } from "../network/geo.ts";
 import type { Stops } from "../network/network.ts";
 import { Basemap } from "./basemap.ts";
 import { between, fit, middleOf, pan, toPlace, toScreen, zoomAt, type Camera, type Padding, type Viewport } from "./camera.ts";
+import { drawFleets, Fleets, type Fleet } from "./fleets.ts";
 import { listenGestures } from "./gestures.ts";
 import { isLit, Labels, type Label } from "./labels.ts";
 import { Lights } from "./lights.ts";
-import { drawFleet, drawHome, drawMe, drawPlace, drawRoute, markerBox, type Fleet, type Route } from "./markers.ts";
+import { drawHome, drawMe, drawPlace, drawRoute, markerBox, type Route } from "./markers.ts";
 import { readPalette } from "./palette.ts";
+import { Streets } from "./streets.ts";
 
 /** 지도에 보일 것 */
 export interface Scene {
@@ -26,8 +28,8 @@ export interface Scene {
   place: Point | null;
   /** 뒤에 있을수록 위에 그린다. */
   routes: readonly Route[];
-  /** 처음 탈 차가 지금 어디쯤 있는지 */
-  fleet: Fleet | null;
+  /** 탈 노선마다 지금 다니는 차들 */
+  fleets: readonly Fleet[];
   /** 귀갓길을 미리 가 볼 때 내가 있을 곳 */
   me: Point | null;
 }
@@ -36,8 +38,6 @@ export interface Scene {
 const WAVE_METERS = 130_000;
 const WAVE_MS = 1800;
 const FLIGHT_MS = 900;
-/** 차가 앞에 있던 자리에서 새 자리로 옮겨 가는 시간 */
-const DRIVE_MS = 1200;
 /** 정류장 이름은 이만큼 다가갔을 때 화면 안의 것만 찾는다. */
 const STOP_LABEL_ZOOM = 0.5;
 
@@ -54,6 +54,7 @@ export class MapView {
   private readonly fleetContext: CanvasRenderingContext2D;
   private readonly palette;
   private readonly labels = new Labels();
+  private readonly streets = new Streets(() => this.redraw("base", "names"));
   private readonly cleanUps: (() => void)[] = [];
   /** 첫 화면이 늦어지지 않게 정류장 자료가 온 뒤에 준비한다. WebGL2가 없는 기기에서는 null */
   private lights?: Lights | null;
@@ -64,11 +65,11 @@ export class MapView {
   private framed: { places: readonly Point[]; maxZoom: number } | null = null;
   private viewport: Viewport = { width: 1, height: 1, padding: { top: 0, right: 0, bottom: 0, left: 0 } };
   private wave = { from: { x: 0, y: 0 }, meters: WAVE_METERS };
-  /** 움직이는 가운데 지금 그릴 자리 */
-  private fleet: Fleet | null = null;
+  private readonly fleets = new Fleets();
   private stopWave = () => {};
   private stopFlight = () => {};
-  private stopDrive = () => {};
+  /** 달리는 차를 다시 그릴 차례 */
+  private nextDrive = 0;
   private isFlying = false;
   private stale = new Set<Layer>();
   private frame = 0;
@@ -116,7 +117,7 @@ export class MapView {
   destroy(): void {
     this.stopWave();
     this.stopFlight();
-    this.stopDrive();
+    clearTimeout(this.nextDrive);
     cancelAnimationFrame(this.frame);
     for (const cleanUp of this.cleanUps) cleanUp();
     for (const canvas of Object.values(this.canvases)) canvas.remove();
@@ -136,8 +137,8 @@ export class MapView {
     }
     if (isChanged("curfews", "traffic", "stops", "time")) this.redraw("lights");
     if (isChanged("labels", "homes", "hasMine", "place", "routes", "stops")) this.redraw("names");
-    if (isChanged("fleet")) this.drive(scene.fleet);
-    if (isChanged("me")) this.redraw("fleet");
+    if (isChanged("fleets")) this.fleets.change(scene.fleets, performance.now());
+    if (isChanged("fleets", "me")) this.redraw("fleet");
     if (isChanged("time") && scene.labels.some(({ until }) => isLit(until, scene.time) !== isLit(until, before?.time))) {
       this.redraw("names");
     }
@@ -207,22 +208,13 @@ export class MapView {
     });
   }
 
-  /** 새로 알게 된 자리까지 차들을 몰고 간다. */
-  private drive(to: Fleet | null): void {
-    this.stopDrive();
-    const from = new Map(this.fleet?.vehicles.map(({ id, place }) => [id, place]));
-    this.stopDrive = animate(DRIVE_MS, (progress) => {
-      const rest = 1 - easeInOut(progress);
-      this.fleet = to && {
-        ...to,
-        vehicles: to.vehicles.map((vehicle) => {
-          const { x, y } = vehicle.place;
-          const start = from.get(vehicle.id) ?? vehicle.place;
-          return { ...vehicle, place: { x: x + (start.x - x) * rest, y: y + (start.y - y) * rest } };
-        })
-      };
-      this.redraw("fleet");
-    });
+  /** 달리는 차들을 지금 자리에 그리고, 눈에 띄게 움직일 때쯤 다시 그린다. */
+  private drive(camera: Camera): void {
+    const now = performance.now();
+    drawFleets(this.fleetContext, (place) => toScreen(camera, this.viewport, place), camera.zoom, this.palette, this.fleets.placedAt(now));
+    clearTimeout(this.nextDrive);
+    const pause = this.fleets.pauseAt(now, camera.zoom);
+    if (pause !== null) this.nextDrive = window.setTimeout(() => this.redraw("fleet"), pause);
   }
 
   private move(camera: Camera): void {
@@ -263,7 +255,12 @@ export class MapView {
     const { scene, camera, viewport, palette, stale } = this;
     if (!scene || !camera) return;
     this.stale = new Set();
-    if (stale.has("base")) this.basemap?.draw(this.base, camera, viewport, palette);
+    if (stale.has("base")) {
+      this.basemap?.draw(this.base, camera, viewport, palette);
+      this.streets.drawGround(this.base, camera, viewport, palette);
+      // 날아가는 길에 스치는 칸은 받지 않는다.
+      if (!this.isFlying) this.streets.load(camera, viewport);
+    }
     if (stale.has("lights") && this.lights) {
       if (this.lights.isReady) this.lights.draw(camera, viewport, { time: scene.time, wave: this.wave });
       else this.redraw("lights");
@@ -271,7 +268,7 @@ export class MapView {
     if (stale.has("names")) this.drawNames(scene, camera);
     if (stale.has("fleet")) {
       this.fleetContext.clearRect(0, 0, viewport.width, viewport.height);
-      if (this.fleet) drawFleet(this.fleetContext, camera, viewport, palette, this.fleet);
+      this.drive(camera);
       if (scene.me) drawMe(this.fleetContext, toScreen(camera, viewport, scene.me), palette);
     }
   }
@@ -282,11 +279,13 @@ export class MapView {
     for (const route of scene.routes) drawRoute(this.names, camera, viewport, palette, route);
     const homes = scene.homes.map((home) => toScreen(camera, viewport, home));
     const place = scene.place && toScreen(camera, viewport, scene.place);
+    const taken = [...homes, ...(place ? [place] : [])].map(markerBox);
     this.labels.draw(this.names, camera, viewport, palette, {
       labels: [...scene.labels, ...this.stopLabels(scene, camera)],
       time: scene.time,
-      taken: [...homes, ...(place ? [place] : [])].map(markerBox)
+      taken
     });
+    this.streets.drawNames(this.names, camera, viewport, palette, taken);
     if (place) drawPlace(this.names, place, palette);
     homes.forEach((home, i) => drawHome(this.names, home, scene.hasMine && i === 0, palette));
   }

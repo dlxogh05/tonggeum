@@ -22,7 +22,7 @@ export interface Padding {
 }
 
 const MIN_ZOOM = 0.004;
-const MAX_ZOOM = 1.5;
+const MAX_ZOOM = 4;
 /** 수도권을 벗어난 곳까지 끌고 가지 못하게 한다. */
 const REACH = { west: -60_000, east: 75_000, south: -65_000, north: 65_000 };
 

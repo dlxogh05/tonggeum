@@ -13,6 +13,7 @@ import type { Ways } from "../worker/messages.ts";
 import { Countdown } from "./Countdown.tsx";
 import { DashAdvice } from "./DashAdvice.tsx";
 import { Icon } from "./Icon.tsx";
+import { JourneyBar } from "./JourneyBar.tsx";
 import { JourneySteps } from "./JourneySteps.tsx";
 import { LineBadge } from "./LineBadge.tsx";
 import type { BoardSource } from "./RideBoard.tsx";
@@ -80,12 +81,15 @@ interface Props {
   /** 언제 해산할지 친구에게 보낸다. */
   onShare?(): void;
   onRemind(journey: Journey, home: Home): void;
+  /** 폰에서 지도를 크게 보려고 카드를 접었는지 */
+  isFolded: boolean;
+  onFold(): void;
   onClose(): void;
 }
 
 /** 지도에서 누른 곳. 언제까지 있을 수 있고 어떻게 돌아가는지 */
 export function PlaceCard(props: Props) {
-  const { name, isHere, homes, everyone, options, onSetHome, onShare, onClose } = props;
+  const { name, isHere, homes, everyone, options, onSetHome, onShare, isFolded, onFold, onClose } = props;
   const last = options.last?.[0];
   const latest = last?.isBroken ? undefined : last?.journey;
   return (
@@ -104,6 +108,14 @@ export function PlaceCard(props: Props) {
             <Icon name="send" />
           </button>
         )}
+        <button
+          type="button"
+          className="icon-button fold"
+          aria-label={isFolded ? "카드 펼치기" : "지도 크게 보기"}
+          onClick={onFold}
+        >
+          <Icon name={isFolded ? "up" : "down"} />
+        </button>
         <button type="button" className="icon-button" aria-label="닫기" onClick={onClose}>
           <Icon name="close" />
         </button>
@@ -218,6 +230,7 @@ function WayPicker(props: WayProps) {
         </p>
       )}
       {option && <Verdict {...props} option={option} />}
+      {option && !option.isBroken && <JourneyBar journey={option.journey} />}
       {option && !option.isBroken && (
         <div className="actions">
           {onGuide && (now === null || option.journey.arrive > now) && (
@@ -392,10 +405,7 @@ function Target({ kind, journey, stops }: Pick<Option, "kind" | "journey"> & { s
   return (
     <p className="target">
       <LineBadge line={ride.line} /> {name && <strong>{name}</strong>} {shortNameOf(stops.names[ride.stops[0]])}{" "}
-      <time>
-        {formatTime(ride.depart)}
-        {ride.estimated && !ride.wait && "쯤"}
-      </time>
+      <time>{formatTime(ride.depart)}</time>
     </p>
   );
 }
