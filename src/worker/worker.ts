@@ -2,7 +2,7 @@ import { loadData } from "../data/index.ts";
 import { HOME_WALK_METERS, isWorthwhile, NEVER } from "../engine/curfew.ts";
 import { findDepartures } from "../engine/departures.ts";
 import { findEasyRoute } from "../engine/easy.ts";
-import { delay, findLastRoutes, findRoute, retime, toJourney, type Route } from "../engine/journey.ts";
+import { delay, findChoices, findLastRoutes, retime, toJourney, type Route } from "../engine/journey.ts";
 import { rankMeetings } from "../engine/meeting.ts";
 import { findNight, lastFrom, leaveByStops, withoutOvernight, type Night } from "../engine/night.ts";
 import { findDash, findFirstRoute } from "../engine/rescue.ts";
@@ -48,10 +48,10 @@ const tasks: { [T in TaskName]: (input: Input<T>) => Promise<Output<T>> } = {
       };
     });
   },
-  async findDeparture({ trip: { day, maxWalk, place, home }, leave }) {
+  async findChoices({ trip: { day, maxWalk, place, home }, leave }) {
     await measureAround(day, place, [home]);
     const usual = usualOf(await openNetwork(day, maxWalk));
-    return show(usual, findRoute(usual, place, home, leave));
+    return findChoices(usual, place, home, leave).map((route) => toJourney(usual, route));
   },
   async findSighted({ trip: { day, maxWalk, home }, sightings }) {
     await measureAround(day, home);

@@ -1,6 +1,6 @@
 import type { Line } from "../network/format.ts";
 import type { Point } from "../network/geo.ts";
-import { pointOf, stopsNear, walkSeconds, type Network } from "../network/network.ts";
+import { pointOf, stopsNear, walkSeconds, withoutLine, type Network } from "../network/network.ts";
 import {
   curfewsAt,
   HOME_WALK_METERS,
@@ -132,6 +132,29 @@ export function findRoute(
     if (soonest && (!atHome || soonest.time <= atHome.time - TRANSFER_WORTH)) atHome = soonest;
   }
   return atHome ? { leave, arrive: atHome.time, steps: stepsTo(atHome) } : null;
+}
+
+/** 처음 타는 버스를 바꿔 가며 찾는 길의 수 */
+const CHOICES = 3;
+/** 가장 일찍 닿는 길보다 이만큼 넘게 늦으면, 버스가 바로 와도 낫지 않다. */
+const FAR_LATER = 30 * 60;
+
+/**
+ * leave에 나서서 가장 일찍 닿는 길과, 처음 타는 버스가 그와 다른 길들.
+ * 배차간격만 아는 버스는 언제 올지 몰라서, 지금 오는 버스를 보고 고를 수 있게 몇 가지를 찾는다.
+ */
+export function findChoices(network: Network, place: Point, home: Point, leave: number): Route[] {
+  const found: Route[] = [];
+  let rest = network;
+  while (found.length < CHOICES) {
+    const route = findRoute(rest, place, home, leave);
+    if (!route || route.arrive > (found[0] ?? route).arrive + FAR_LATER) break;
+    found.push(route);
+    const first = route.steps.find((step) => step.mode === "board");
+    if (!first || network.lines[network.patterns.line[first.pattern]].kind === "지하철") break;
+    rest = withoutLine(rest, network.patterns.line[first.pattern]);
+  }
+  return found;
 }
 
 /** 집까지 걸어갈 만한 정류장과 걸리는 시간 */

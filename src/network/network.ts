@@ -185,6 +185,21 @@ export function usualNetwork(network: Network): Network {
   };
 }
 
+/** 한 노선을 타지 않는 노선망 */
+export function withoutLine(network: Network, line: number): Network {
+  const { patterns } = network;
+  const isOut = (_: number, pattern: number) => patterns.line[pattern] === line;
+  return {
+    ...network,
+    patterns: {
+      ...patterns,
+      trips: patterns.trips.map((trips, pattern) => (isOut(trips, pattern) ? 0 : trips)),
+      // 막차가 까마득한 옛날에 떠난 것으로 둔다.
+      last: patterns.last.map((last, pattern) => (isOut(last, pattern) ? -0x7fffffff : last))
+    }
+  };
+}
+
 /** 한 번에 maxWalk초까지만 걷는 노선망 */
 export function limitWalks(network: Network, maxWalk: number): Network {
   const { walks, count } = network;

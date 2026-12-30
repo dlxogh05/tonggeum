@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { isWorthwhile } from "../engine/curfew.ts";
+import { isWorthwhile, TRANSFER_WORTH } from "../engine/curfew.ts";
 import type { Journey } from "../engine/journey.ts";
 import { boarded, canCatch, lastCallOf, type Live } from "../live/approaching.ts";
 import type { Point } from "../network/geo.ts";
@@ -52,7 +52,7 @@ export function useWays({ stops, question, tomorrow, place, choice, pace, now, l
   const { day, maxWalk } = question;
   const trip = useMemo(() => place && { day, maxWalk, place, home }, [day, maxWalk, place, home]);
   const departure = useAnswer(
-    "findDeparture",
+    "findChoices",
     useMemo(() => trip && { trip, leave }, [trip, leave])
   );
   const isDepartureKnown = departure.to?.trip === trip;
@@ -60,17 +60,18 @@ export function useWays({ stops, question, tomorrow, place, choice, pace, now, l
 
   const scheduled = useMemo(
     () => [
-      toOption("now", departing),
       toOption("easy", ways?.easy),
       toOption("dash", ways?.dash),
-      ...(ways?.last ?? []).map((journey) => toOption("last", journey))
+      ...(ways?.last ?? []).map((journey) => toOption("last", journey)),
+      ...(departing ?? []).map((journey, i): Option => ({ kind: "now", journey, isSpare: i > 0 }))
     ],
     [departing, ways]
   );
   const watched = choice.way === "rescue" ? "dash" : (choice.way ?? "last");
-  const [next, easy, dash, ...lastOptions] = useSighted(trip, scheduled, { stops, now, watched });
+  const [easy, dash, ...others] = useSighted(trip, scheduled, { stops, now, watched });
+  const departures = compact(others).filter(({ kind }) => kind === "now");
   // 첫 차가 늦거나 먼저 가 버려서 못 쓰게 된 길은 뒤로 미룬다.
-  const last = compact(lastOptions).sort((a, b) => Number(a.isBroken) - Number(b.isBroken));
+  const last = compact(others).filter(({ kind }) => kind === "last").sort((a, b) => Number(a.isBroken) - Number(b.isBroken));
   const latest = last[0] ?? null;
 
   const isMissed = ways !== null && (!latest || latest.live?.isGone || (now !== null && now > latest.journey.leave));
@@ -95,7 +96,7 @@ export function useWays({ stops, question, tomorrow, place, choice, pace, now, l
 
   const dashes = dash && isWorthRunning(dash, latest, now) ? [dash] : [];
   const options: Shown["options"] = {
-    now: isDepartureKnown ? listDepartures(next, latest, leave) : null,
+    now: isDepartureKnown ? listDepartures(departures, latest, leave) : null,
     easy: ways && compact([easy]),
     last: ways && last,
     rescue: waits
@@ -141,20 +142,27 @@ function useSighted(
 
 /** actual은 처음 탈 차가 실제로 오는 시각으로 다시 셈한 길. 갈아탈 차를 놓치면 null, 아직 모르면 undefined */
 function adjust(
-  { kind, journey }: Option,
+  option: Option,
   live: Live | null,
   actual: Journey | null | undefined,
   now: number | null
 ): Option {
+  const { kind, journey } = option;
   const isBroken = actual === null || live?.isGone === true;
   const lastCall = live && !isBroken && now !== null ? lastCallOf(live, journey.leave, now) : journey.leave;
   // 지금 나서는 길은 나서는 시각이 정해져 있고, 편한 길은 마감이 지난 뒤까지 붙들고 있을 까닭이 없다.
   const leave = kind === "now" ? journey.leave : kind === "easy" ? Math.min(lastCall, journey.leave) : lastCall;
-  return { kind, journey: { ...(actual ?? journey), leave }, live, isBroken };
+  return { ...option, journey: { ...(actual ?? journey), leave }, live, isBroken };
 }
 
 /** leave에 나서는 길. 시각표로는 끊겼어도 막차가 늦게 와서 탈 수 있으면 그 차를 탄다. */
-function listDepartures(next: Option | null, latest: Option | null, leave: number): Option[] {
+function listDepartures([first, ...spares]: Option[], latest: Option | null, leave: number): Option[] {
+  // 다른 버스는 어디쯤 오는지 보일 때만 믿고, 작은 차이로는 길을 바꾸지 않는다.
+  const [spare] = spares
+    .filter(({ live, isBroken }) => live?.mine && !isBroken)
+    .sort((a, b) => a.journey.arrive - b.journey.arrive);
+  const isSpareBetter = spare && (first.isBroken || spare.journey.arrive <= first.journey.arrive - TRANSFER_WORTH);
+  const next = isSpareBetter ? spare : (first ?? null);
   const mine = latest?.live?.mine;
   const isCatchable = latest && mine && !latest.isBroken && canCatch(mine, leave + latest.live!.walk);
   const late: Option | null = isCatchable ? { ...latest, kind: "now", journey: { ...latest.journey, leave } } : null;

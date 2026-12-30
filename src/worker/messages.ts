@@ -16,8 +16,8 @@ export interface Tasks {
   findCurfews(question: Question): { curfews: StopCurfews; meetings: Meeting[] };
   /** place에서 집마다 돌아가는 길. pace는 1km를 몇 초에 뛰는지. isAgain은 골목을 늦게 받아 다시 묻는 것이다. */
   findWays(question: { question: Question; place: Point; pace: number; isAgain: boolean }): Ways[];
-  /** leave에 나서면 언제 집에 닿는지. 갈 수 없으면 null */
-  findDeparture(question: { trip: Trip; leave: number }): Journey | null;
+  /** leave에 나서서 가장 일찍 닿는 길과, 처음 타는 버스가 다른 길들. 갈 수 없으면 비어 있다. */
+  findChoices(question: { trip: Trip; leave: number }): Journey[];
   /** 처음 타는 차가 실제로 오는 시각을 알 때 다시 셈한 길. 갈아탈 차를 놓치면 null */
   findSighted(question: { trip: Trip; sightings: Map<number, Sighting> }): Map<number, Journey | null>;
   /** 막차를 놓치고 missedAt부터 할 수 있는 것. 급할 때라 걷기 한도는 따지지 않는다. */

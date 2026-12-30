@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { findCurfews, PLACE_WALK_METERS } from "../src/engine/curfew.ts";
+import { findCurfews, PLACE_WALK_METERS, TRANSFER_WORTH } from "../src/engine/curfew.ts";
 import { EASE_WORTH, findEasyRoute, MAX_HEAD_START, SPARE, tollOf } from "../src/engine/easy.ts";
 import { setOut, walkOut } from "../src/engine/explore.ts";
-import { findLastRoutes, findRoute, postpone, replay } from "../src/engine/journey.ts";
+import { findChoices, findLastRoutes, findRoute, postpone, replay } from "../src/engine/journey.ts";
 import { findDash, findFirstRoute } from "../src/engine/rescue.ts";
 import { dashSeconds, usualNetwork, walkSeconds } from "../src/network/network.ts";
 import { lightestByBruteForce } from "./exhaustive.ts";
@@ -65,6 +65,23 @@ describe("노선이 촘촘한 노선망 300개에서 지금 나설 때", () => {
       if (usual!.arrive < careful.arrive) sooner++;
     }
     expect(sooner).toBeGreaterThan(30);
+  });
+
+  it("가장 이른 길 뒤에, 처음 타는 버스가 저마다 다른 길을 늦지 않은 것만 놓는다", () => {
+    let spares = 0;
+    for (const { seed, network, home, place } of nights) {
+      const choices = findChoices(network, place, home, 21 * 3600);
+      expect(choices[0] ?? null, seed).toEqual(findRoute(network, place, home, 21 * 3600));
+      const firsts = choices.map(({ steps }) => steps.find((step) => step.mode === "board")).map((step) => step && network.patterns.line[step.pattern]);
+      expect(new Set(firsts).size, seed).toBe(firsts.length);
+      for (const { arrive } of choices) {
+        // 갈아타기를 줄이려고 몇 분 늦은 길을 앞에 놓기도 한다.
+        expect(arrive, seed).toBeGreaterThan(choices[0].arrive - TRANSFER_WORTH);
+        expect(arrive, seed).toBeLessThanOrEqual(choices[0].arrive + 30 * 60);
+      }
+      spares += Math.max(choices.length - 1, 0);
+    }
+    expect(spares).toBeGreaterThan(30);
   });
 });
 

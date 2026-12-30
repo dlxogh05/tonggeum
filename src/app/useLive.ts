@@ -20,7 +20,7 @@ interface Watch {
 
 /**
  * 길마다, 처음 탈 차가 지금 어디쯤 있는지. 모르면 null
- * 공공데이터는 하루에 물을 수 있는 횟수가 정해져 있어서, 펼쳐 둔 길(watched)이 급할 때만 자주 묻는다.
+ * 공공데이터는 하루에 물을 수 있는 횟수가 정해져 있어서, 펼쳐 둔 길(watched)이 급할 때만 자주 묻는다. 견주기만 하는 길은 드물게 묻는다.
  */
 export function useLive(
   options: readonly (Option | null)[],
@@ -36,7 +36,7 @@ export function useLive(
   const queries = options.map(queryOf);
   const answers = useAnswersTo(
     queries,
-    queries.filter((_, i) => options[i]?.kind === watched && options[i].journey.leave - now! < URGENT)
+    queries.filter((_, i) => options[i]?.kind === watched && !options[i].isSpare && options[i].journey.leave - now! < URGENT)
   );
   return useMemo(
     () =>

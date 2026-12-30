@@ -31,6 +31,8 @@ export interface Option {
   live?: Live | null;
   /** 시각표와 달리 첫 차가 먼저 가 버리거나, 늦어서 갈아탈 차를 놓치는지 */
   isBroken?: boolean;
+  /** 처음 타는 버스가 다른 길. 그 버스가 먼저 데려다줄 때만 보인다. */
+  isSpare?: boolean;
 }
 
 export interface Choice {
