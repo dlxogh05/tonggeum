@@ -3,7 +3,7 @@ import type { Journey, Ride } from "../src/engine/journey.ts";
 import type { Train } from "../src/engine/trains.ts";
 import { lastCallOf, liveQuery, look } from "../src/live/approaching.ts";
 import type { LiveBuses, LiveTrain, LiveTrains } from "../src/live/live.ts";
-import { isSameStation } from "../src/live/stations.ts";
+import { isSameStation, liveNameOf } from "../src/live/stations.ts";
 import type { Fleet } from "../src/map/fleets.ts";
 import type { Stops } from "../src/network/network.ts";
 import { hours } from "../src/plan/clock.ts";
@@ -443,7 +443,13 @@ describe("지하철", () => {
     expect(isSameStation("1호선", "평택지제역", "지제")).toBe(true);
     expect(isSameStation("6호선", "응암역", "응암순환(상선)")).toBe(true);
     expect(isSameStation("8호선", "천호역", "천호(풍납토성)")).toBe(true);
+    expect(isSameStation("GTX-A", "서울역", "서울역")).toBe(true);
     expect(isSameStation("2호선", "신촌역", "신천")).toBe(false);
+  });
+
+  it("같은 역도 노선마다 올라 있는 이름으로 묻는다", () => {
+    expect(liveNameOf("1호선", "서울역")).toBe("서울");
+    expect(liveNameOf("GTX-A", "서울역")).toBe("서울역");
   });
 });
 
