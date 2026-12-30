@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useLive } from "../app/useLive.ts";
 import type { Journey, Ride } from "../engine/journey.ts";
-import { BRISK_WALK, chase, MARGIN, reachOf, RUNNING_PACE, type Chase } from "../guide/chase.ts";
+import { BRISK_WALK, chase, MARGIN, reachOf, RUNNING_PACE, SLOWEST, type Chase } from "../guide/chase.ts";
 import { paceOf, speedNow, speedOverall, type Fix } from "../guide/pace.ts";
 import { stagesOf, stopsLeft, targetOf, type Stage, type Target } from "../guide/stages.ts";
 import { useAwake } from "../guide/useAwake.ts";
-import { useWalk, type Guidance } from "../guide/useWalk.ts";
+import { isAround, useWalk, type Guidance } from "../guide/useWalk.ts";
 import { useWhereabouts, type Whereabouts } from "../guide/useWhereabouts.ts";
 import { distance, formatMeters, toLatLon, type Point } from "../network/geo.ts";
-import { accessSeconds, pointOf, SIGNAL_WAIT, walkMeters, type Stops } from "../network/network.ts";
+import { accessSeconds, pointOf, SIGNAL_WAIT, strollSeconds, WALKING_SPEED, walkMeters, type Stops, type Stroll } from "../network/network.ts";
 import { shortNameOf } from "../places/gazetteer.ts";
 import { formatClock, formatDuration, formatPace, formatTime, hours } from "../plan/clock.ts";
 import type { Home } from "../plan/plan.ts";
@@ -63,6 +63,8 @@ export function Guide({ journey, place, home, stops, pace, onMeasure, onRestart,
   const stage = stages[step];
   const before = stages[step - 1];
   const me = fixes.at(-1)?.place ?? null;
+  // 걸어서 나서는 곳. 처음이 아니면 앞 차에서 내린 정류장이다.
+  const start = before?.kind === "ride" ? before.ride.stops.at(-1)! : place;
   const next = () => (step < stages.length - 1 ? setStep(step + 1) : finish(onClose));
   const shared = { stops, time, whereabouts, onNext: next };
   return (
@@ -83,13 +85,14 @@ export function Guide({ journey, place, home, stops, pace, onMeasure, onRestart,
           {...shared}
           stage={stage}
           pace={pace}
-          start={step === 0 ? place : null}
+          start={start}
+          isFirst={step === 0}
           isInside={before?.kind === "ride" && isTrain(before.ride) && stage.kind === "board" && isTrain(stage.ride)}
           onRestart={me && (() => finish(() => onRestart(me)))}
         />
       )}
       {stage.kind === "ride" && <Riding key={step} {...shared} ride={stage.ride} me={me} />}
-      {stage.kind === "home" && <Homeward {...shared} home={home} seconds={stage.seconds} me={me} />}
+      {stage.kind === "home" && <Homeward {...shared} home={home} seconds={stage.seconds} start={start} />}
       {step > 0 && (
         <button type="button" className="text-button" onClick={() => setStep(step - 1)}>
           앞 단계로
@@ -111,51 +114,55 @@ interface StageProps {
 interface BoardingProps extends StageProps {
   stage: Extract<Stage, { kind: "board" }>;
   pace: number;
-  /** 처음 나서는 단계면 나서기로 한 곳 */
-  start: Point | null;
+  /** 나서기로 한 곳이나 앞 차에서 내린 정류장 */
+  start: number | Point;
+  isFirst: boolean;
   /** 역 안에서 갈아타는지. 바깥 길을 찾지 않는다. */
   isInside: boolean;
   onRestart: (() => void) | null;
 }
 
-/** 나서기로 한 곳보다 이만큼 넘게 멀리 있으면 다른 데서 켠 것이다. */
-const ELSEWHERE = 1500;
 /** 역까지 이만큼 남기고 위치가 끊기면 땅속으로 들어간 것으로 본다. */
 const STATION_REACH = 250;
 const SILENT = 10;
 
 /** 차를 잡으러 가는 단계 */
-function Boarding({ stage, stops, time, whereabouts, pace, start, isInside, onNext, onRestart }: BoardingProps) {
+function Boarding({ stage, stops, time, whereabouts, pace, start, isFirst, isInside, onNext, onRestart }: BoardingProps) {
   const { ride, onward } = stage;
   const [stop] = ride.stops;
   const { fixes, problem } = whereabouts;
   const last = fixes.at(-1);
+  const [from, goal] = [pointOf(stops, start), pointOf(stops, stop)];
+  const here = last && isAround(last.place, [from, goal]) ? last : undefined;
   const name = shortNameOf(stops.names[stop]);
   const isStation = isTrain(ride);
   const overall = speedOverall(fixes, time);
   const options = useMemo<Option[]>(() => [{ kind: "last", journey: onward }], [onward]);
   const [live] = useLive(options, { stops, now: time, watched: "last", within: isStation ? hours(1) : Infinity });
 
-  const guidance = useWalk(last, isInside ? null : stop, stops);
-  const { meters, access, isUnder } = leftTo(stops, stop, { last, guidance, speed: overall, time });
-  const signals = isUnder ? 0 : signalsAhead(guidance);
+  const guidance = useWalk(here, start, isInside ? null : stop, stops);
+  const { meters, access, isUnder } = leftTo(stops, stop, { here, guidance, speed: overall, time });
+  const signals = isUnder || !guidance ? 0 : aheadOf(guidance).signals;
   const situation = { now: time, meters: meters ?? 0, access, waiting: signals * SIGNAL_WAIT, speed: overall, pace };
   const reach = reachOf(situation);
-  const [target, following] = targetOf(ride, live, last ? reach : { steady: time, running: time });
+  // 내 자리를 모르면 지금 나서는 것으로 보고 탈 차를 고른다.
+  const wholeWalk = guidance ? aheadOf(guidance) : { meters: walkMeters(stops, start, stop), signals: 0 };
+  const planned = isInside ? time : time + accessSeconds(stops, start) + strollSeconds(wholeWalk) + access;
+  const [target, following] = targetOf(ride, live, here ? reach : { steady: planned, running: planned });
   const isGone = live?.isGone && !target?.seen;
   const arrival = isGone ? null : (target?.arrival ?? null);
-  const state = last && arrival !== null ? chase(situation, arrival) : null;
+  const state = here && arrival !== null ? chase(situation, arrival) : null;
   const isMissed = isGone || state?.verdict === "missed";
-  const isElsewhere = start !== null && last !== undefined && distance(last.place, start) > ELSEWHERE;
+  const isElsewhere = isFirst && last !== undefined && !here;
   const exit = guidance?.going.walk.id;
   const goalName = exit ? `${exit}번 출구` : isStation ? "역" : "정류장";
-  const hasMap = guidance !== null && !isElsewhere && !isUnder;
+  const hasMap = guidance !== null && !isUnder;
 
   return (
     <section
       className="stage"
       data-map={hasMap || undefined}
-      data-verdict={isElsewhere ? undefined : isGone ? "missed" : state?.verdict}
+      data-verdict={isGone ? "missed" : state?.verdict}
       style={{ "--line-color": lineColors(ride.line).background } as CSSProperties}
     >
       <h2>
@@ -163,27 +170,37 @@ function Boarding({ stage, stops, time, whereabouts, pace, start, isInside, onNe
         <small>{shortNameOf(stops.names[ride.towards])} 방면</small>
       </h2>
 
-      {hasMap && <StreetMap guidance={guidance} me={last!.place} goal={{ place: guidance.going.walk.path.at(-1)!, isHome: false, name: goalName }} />}
+      {hasMap && (
+        <StreetMap
+          key={here ? "here" : "plan"}
+          guidance={guidance}
+          me={here?.place ?? null}
+          goal={{ place: guidance.going.walk.path.at(-1)!, isHome: false, name: goalName }}
+        />
+      )}
 
       <Until arrival={arrival} time={time} label={`${isStation ? "열차" : "버스"}가 오기까지`} isGone={isGone} every={ride.every}>
         {!isGone && <Basis target={target} ride={ride} />}
       </Until>
 
-      {isElsewhere ? (
-        <p className="advice">나서기로 한 곳에서 {formatMeters(distance(last.place, start!))} 떨어져 있어요.</p>
-      ) : (
-        <>
-          {state && <Race me={reach.steady - time} vehicle={arrival! - time} isTrain={isStation} />}
-          <p className="advice" role="status">
-            {isGone ? <strong>막차가 지나간 뒤예요</strong> : state ? adviseOn(state, pace) : describeWaiting(problem, last, ride, onward.leave)}
-          </p>
-          {state && (state.verdict === "run" || isMissed) && !target!.isLast && (
-            <p className="following">{describeNext(following && following.arrival - time, ride)}</p>
-          )}
-        </>
+      {state && <Race me={reach.steady - time} vehicle={arrival! - time} isTrain={isStation} />}
+      <p className="advice" role="status">
+        {isGone ? (
+          <strong>막차가 지나간 뒤예요</strong>
+        ) : state ? (
+          adviseOn(state, pace)
+        ) : here ? (
+          <>타는 곳에 닿으면 길어도 {formatDuration(ride.every!)} 안에 와요</>
+        ) : (
+          <>{formatTime(onward.leave)}에는 나서야 해요</>
+        )}
+      </p>
+      {!here && <p className="following">{describeUnknown(problem, isElsewhere ? distance(last.place, from) : null)}</p>}
+      {state && (state.verdict === "run" || isMissed) && !target!.isLast && (
+        <p className="following">{describeNext(following && following.arrival - time, ride)}</p>
       )}
 
-      {last && !isElsewhere && (
+      {here && (
         <dl>
           <div>
             <dt>지금 페이스</dt>
@@ -223,7 +240,7 @@ function Boarding({ stage, stops, time, whereabouts, pace, start, isInside, onNe
             <button type="button" className="pill-button" onClick={onNext}>
               탔어요
             </button>
-            {last && <MapLink from={last.place} to={pointOf(stops, stop)} name={name} />}
+            <MapLink from={here?.place ?? from} to={goal} name={name} />
           </>
         )}
       </footer>
@@ -232,26 +249,29 @@ function Boarding({ stage, stops, time, whereabouts, pace, start, isInside, onNe
 }
 
 interface Leaving {
-  last: Fix | undefined;
+  here: Fix | undefined;
   guidance: Guidance | null;
   speed: number | null;
   time: number;
 }
 
 /** 타는 곳까지 남은 거리와, 땅에서 승강장까지 남은 시간. 땅속에서 위치가 끊기면 가던 대로 가고 있다고 본다. */
-function leftTo(stops: Stops, stop: number, { last, guidance, speed, time }: Leaving) {
+function leftTo(stops: Stops, stop: number, { here, guidance, speed, time }: Leaving) {
   const access = accessSeconds(stops, stop);
-  if (!last) return { meters: null, access, isUnder: false };
-  const meters = guidance?.going.progress.left ?? walkMeters(stops, last.place, stop);
-  const silent = time - last.at;
+  if (!here) return { meters: null, access, isUnder: false };
+  const meters = guidance?.going.progress.left ?? walkMeters(stops, here.place, stop);
+  const silent = time - here.at;
   if (access === 0 || meters > STATION_REACH || silent < SILENT) return { meters, access, isUnder: false };
   const going = Math.max(speed ?? 1, 1);
   const walked = Math.min(silent * going, meters);
   return { meters: meters - walked, access: Math.max(access - (silent - walked / going), 0), isUnder: true };
 }
 
-const signalsAhead = (guidance: Guidance | null) =>
-  guidance?.going.progress.ahead.filter(({ over }) => over === "신호등 횡단보도").length ?? 0;
+/** 앞으로 걸을 길 */
+const aheadOf = ({ going: { progress } }: Guidance): Stroll => ({
+  meters: progress.left,
+  signals: progress.ahead.filter(({ over }) => over === "신호등 횡단보도").length
+});
 
 function adviseOn({ verdict, spare, needed }: Chase, pace: number): ReactNode {
   if (verdict === "easy") return <>지금처럼 가면 <strong>{formatDuration(spare)}</strong> 남아요</>;
@@ -261,11 +281,12 @@ function adviseOn({ verdict, spare, needed }: Chase, pace: number): ReactNode {
   return <strong>뛰어도 이 차는 놓쳐요</strong>;
 }
 
-function describeWaiting(problem: Whereabouts["problem"], last: Fix | undefined, { every }: Ride, leave: number): string {
-  if (problem === "denied") return "브라우저에서 위치를 허용하면 페이스와 남은 거리를 재요.";
+/** 길을 따라가지 못하는 까닭. away는 나서기로 한 곳에서 떨어진 거리(m) */
+function describeUnknown(problem: Whereabouts["problem"], away: number | null): string {
+  if (away !== null) return `나서기로 한 곳에서 ${formatMeters(away)} 떨어져 있어요.`;
+  if (problem === "denied") return "브라우저에서 위치를 허용하면 내 자리를 따라가요.";
   if (problem === "unavailable") return "위치가 잡히지 않아요. 하늘이 보이는 곳에서 다시 잡혀요.";
-  if (!last) return `위치를 찾는 중이에요. ${formatTime(leave)}에는 나서야 해요.`;
-  return `타는 곳에 닿으면 길어도 ${formatDuration(every!)} 안에 와요.`;
+  return "위치를 찾는 중이에요.";
 }
 
 /** 놓쳐도 되는지. 배차간격만 아는 차는 간격을 끝까지 기다린 것으로 센다. */
@@ -355,8 +376,7 @@ function Riding({ ride, me, stops, time, onNext }: StageProps & { ride: Ride; me
       </h2>
       <Until arrival={ride.arrive} time={time} label="내리기까지">
         <p className="basis">
-          {formatTime(ride.arrive)}
-          {ride.estimated && "쯤"} 도착 예정
+          {formatTime(ride.arrive)} 도착 예정
         </p>
       </Until>
       <p className="advice" role="status">
@@ -371,34 +391,48 @@ function Riding({ ride, me, stops, time, onNext }: StageProps & { ride: Ride; me
   );
 }
 
-/** 내려서 걸을 만한 거리 */
-const NEAR_HOME = 4000;
+interface HomewardProps extends StageProps {
+  home: Home;
+  /** 찾아 둔 길에서 집까지 걷는 시간 */
+  seconds: number;
+  /** 마지막 차에서 내린 정류장. 차를 타지 않으면 나서는 곳 */
+  start: number | Point;
+}
 
 /** 내려서 집까지 걷는 단계 */
-function Homeward({ home, seconds, me, stops, time, whereabouts, onNext }: StageProps & { home: Home; seconds: number; me: Point | null }) {
-  const guidance = useWalk(whereabouts.fixes.at(-1), home.place, stops);
-  const away = guidance?.going.progress.left ?? (me && walkMeters(stops, me, home.place));
+function Homeward({ home, seconds, start, stops, time, whereabouts, onNext }: HomewardProps) {
+  const { fixes } = whereabouts;
+  const last = fixes.at(-1);
+  const from = pointOf(stops, start);
+  const here = last && isAround(last.place, [from, home.place]) ? last : undefined;
+  const guidance = useWalk(here, start, home.place, stops);
+  const meters = guidance?.going.progress.left ?? walkMeters(stops, here?.place ?? from, home.place);
   // 아직 차에서 내리지 않았거나 위치가 옛것이면 찾아 둔 길의 시간을 쓴다.
-  const meters = away !== null && away <= NEAR_HOME ? away : null;
-  const speed = speedOverall(whereabouts.fixes, time);
-  const left = meters === null ? seconds : meters / Math.max(speed ?? 1.2, 0.6);
+  const left = here ? meters / Math.max(speedOverall(fixes, time) ?? WALKING_SPEED, SLOWEST) : seconds;
   return (
     <section className="stage" data-map={guidance !== null || undefined} data-verdict="easy">
       <h2>
         <Icon name="house" /> {home.name}
       </h2>
-      {guidance && <StreetMap guidance={guidance} me={me!} goal={{ place: home.place, isHome: true, name: home.name }} />}
+      {guidance && (
+        <StreetMap
+          key={here ? "here" : "plan"}
+          guidance={guidance}
+          me={here?.place ?? null}
+          goal={{ place: home.place, isHome: true, name: home.name }}
+        />
+      )}
       <div className="until">
         <p>집까지</p>
         <p className="clock">{formatDuration(Math.max(left, 60))}</p>
-        <p className="basis">{formatTime(time + left)}쯤 도착해요</p>
+        <p className="basis">{formatTime(time + left)}에 도착해요</p>
       </div>
-      {meters !== null && <p className="advice">{formatMeters(meters)} 남았어요</p>}
+      <p className="advice">{here ? `${formatMeters(meters)} 남았어요` : `내려서 ${formatMeters(meters)} 걸어요`}</p>
       <footer>
         <button type="button" className="pill-button" onClick={onNext}>
           집에 왔어요
         </button>
-        {me && meters !== null && <MapLink from={me} to={home.place} name={home.name} />}
+        <MapLink from={here?.place ?? from} to={home.place} name={home.name} />
       </footer>
     </section>
   );

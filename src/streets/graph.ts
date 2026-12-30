@@ -107,9 +107,9 @@ export class StreetGraph {
     }
   }
 
-  /** from에서 가장 덜 힘들게 닿는 곳까지의 길. 이어진 길이 없으면 null */
-  find<Id>(from: Point, destinations: readonly Destination<Id>[]): Found<Id> | null {
-    const [best] = this.search([from], [destinations]);
+  /** 가장 덜 힘들게 닿는 곳까지의 길. from이 여럿이면(역의 출구) 가장 나은 데서 나선다. 이어진 길이 없으면 null */
+  find<Id>(from: Point | readonly Point[], destinations: readonly Destination<Id>[]): Found<Id> | null {
+    const [best] = this.search([from].flat(), [destinations]);
     return best && trace(best);
   }
 
@@ -324,7 +324,8 @@ export function lengthOf(path: readonly Point[]): number {
 
 /** 선에서 가장 가까운 자리. at은 선의 시작부터 잰 거리다. */
 export function nearestOn(path: readonly Point[], place: Point, from = 0, to = Infinity): { at: number; away: number; point: Point } {
-  let best = { at: from, away: Infinity, point: path[0] };
+  // 바로 그 자리에서 타면 길이가 0인 길이 된다.
+  let best = { at: Math.max(from, 0), away: from <= 0 ? distance(place, path[0]) : Infinity, point: path[0] };
   let passed = 0;
   for (let i = 1; i < path.length; i++) {
     const [a, b] = [path[i - 1], path[i]];

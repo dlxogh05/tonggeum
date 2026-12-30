@@ -24,12 +24,9 @@ export async function measureStrolls(
   const near = stops.grid.within(from, REACH);
   const graph = graphOf(tiles);
   const doors = [...near.map((stop) => doorsOf(tiles, stops, stop)), ...others.map((place) => [place])];
-  // 철길 한가운데에서 나설 수는 없으니, 역에 있으면 가까운 출구에서 나선다.
-  const here = stops.grid.within(from, AT_STATION).filter((stop) => stop < stops.stationLines.length);
-  const starts = here.length > 0 ? here.flatMap((station) => doorsOf(tiles, stops, station)) : [from];
-  const found = graph.measure(starts, doors, FARTHEST);
+  const found = graph.measure(startsOf(tiles, stops, from), doors, FARTHEST);
   if (found.every((stroll) => stroll === null)) return null;
-  for (const station of here) found[near.indexOf(station)] = { meters: 0, signals: 0 };
+  for (const station of stationsAt(stops, from)) found[near.indexOf(station)] = { meters: 0, signals: 0 };
   return new Map([...near, ...others.map(spotKey)].map((spot, i) => [spot, found[i]]));
 }
 
@@ -37,6 +34,16 @@ export function graphOf(tiles: readonly PlacedTile[]): StreetGraph {
   const graph = new StreetGraph();
   for (const { tile, column, row } of tiles) graph.add(tile, column, row);
   return graph;
+}
+
+const stationsAt = (stops: Stops, place: Point) =>
+  stops.grid.within(place, AT_STATION).filter((stop) => stop < stops.stationLines.length);
+
+/** 나서는 자리. 철길 한가운데에서 나설 수는 없으니, 역에 있으면 그 출구들이다. */
+export function startsOf(tiles: readonly PlacedTile[], stops: Stops, from: number | Point): Point[] {
+  if (typeof from === "number") return doorsOf(tiles, stops, from);
+  const stations = stationsAt(stops, from);
+  return stations.length > 0 ? stations.flatMap((station) => doorsOf(tiles, stops, station)) : [from];
 }
 
 /** 걸어서 들어가는 자리. 역은 출구마다, 정류장은 한 곳이다. */

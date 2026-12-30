@@ -13,7 +13,8 @@ export interface StreetScene {
   passed: number;
   /** 다음에 꺾거나 건널 곳까지의 거리. 길의 시작부터 잰다. */
   turnAt: number | null;
-  me: Point;
+  /** 지금 있는 곳. 모르면 null */
+  me: Point | null;
   /** 위로 둘 방향(도) */
   heading: number;
   goal: { place: Point; isHome: boolean };
@@ -115,11 +116,12 @@ export class StreetView {
     scene.layer.drawGround(context, view, palette);
     this.drawPath(view, scene);
     const goal = project(view, scene.goal.place);
-    const me = project(view, scene.me);
+    const me = project(view, scene.me ?? scene.path[0]);
     scene.layer.drawNames(context, view, palette, [markerBox(goal), markerBox(me)]);
     if (scene.goal.isHome) drawHome(context, goal, true, palette);
     else drawPlace(context, goal, palette);
-    drawWalker(context, me, view.heading, scene.heading, palette);
+    if (scene.me) drawWalker(context, me, view.heading, scene.heading, palette);
+    else drawStart(context, me, palette);
     if (!isSettled) this.frame = requestAnimationFrame(this.draw);
   };
 
@@ -179,13 +181,13 @@ export class StreetView {
   }
 }
 
-function followMe({ me, heading }: StreetScene, width: number, height: number): View {
-  return { center: me, middle: { x: width / 2, y: height * MY_HEIGHT }, zoom: WALKING_ZOOM, heading, width, height };
+function followMe({ me, path, heading }: StreetScene, width: number, height: number): View {
+  return { center: me ?? path[0], middle: { x: width / 2, y: height * MY_HEIGHT }, zoom: WALKING_ZOOM, heading, width, height };
 }
 
 /** 남은 길이 다 보이게 북쪽을 위로 둔다. */
 function fitWhole({ me, path, passed, goal }: StreetScene, width: number, height: number): View {
-  const places = [me, goal.place, ...slice(path, passed, Infinity)];
+  const places = [goal.place, ...slice(path, passed, Infinity), ...(me ? [me] : [])];
   const [xs, ys] = [places.map(({ x }) => x), places.map(({ y }) => y)];
   const [west, east, south, north] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   const zoom = Math.min((width - ROOM.side * 2) / (east - west), (height - ROOM.top - ROOM.bottom) / (north - south), WALKING_ZOOM);
@@ -217,6 +219,19 @@ const isSame = (a: View, b: View) =>
   distance(a.middle, b.middle) < 0.5 &&
   Math.abs(a.zoom / b.zoom - 1) < 0.005 &&
   Math.abs(turnOf(a.heading, b.heading)) < 0.3;
+
+/** 나설 곳 */
+function drawStart(context: CanvasRenderingContext2D, { x, y }: Point, palette: Palette): void {
+  context.save();
+  context.beginPath();
+  context.arc(x, y, 9, 0, Math.PI * 2);
+  context.fillStyle = palette.exit;
+  context.fill();
+  context.lineWidth = 4;
+  context.strokeStyle = palette.ink;
+  context.stroke();
+  context.restore();
+}
 
 /** 걷고 있는 나. 앞을 보는 쪽으로 뾰족하다. */
 function drawWalker(context: CanvasRenderingContext2D, { x, y }: Point, mapHeading: number, heading: number, palette: Palette): void {

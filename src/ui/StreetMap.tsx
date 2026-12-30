@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useCompass } from "../guide/useCompass.ts";
 import type { Guidance } from "../guide/useWalk.ts";
 import { StreetView, type Look } from "../map/streetView.ts";
@@ -10,7 +10,8 @@ import "./StreetMap.css";
 
 interface Props {
   guidance: Guidance;
-  me: Point;
+  /** 지금 있는 곳. 모르면 null이고, 나설 곳에서부터의 길을 보여 준다. */
+  me: Point | null;
   goal: { place: Point; isHome: boolean; name: string };
 }
 
@@ -18,10 +19,10 @@ interface Props {
 const LOOK_AHEAD = 15;
 
 /** 가는 쪽이 위로 오는 골목 지도와, 다음에 어디서 꺾는지 */
-export function StreetMap({ guidance: { layer, going }, me, goal }: Props) {
+export function StreetMap({ guidance: { layer, going, leaveBy }, me, goal }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState<StreetView | null>(null);
-  const [look, setLook] = useState<Look>("me");
+  const [look, setLook] = useState<Look>(me ? "me" : "whole");
   const { walk, progress } = going;
   const [next] = progress.ahead;
   const compass = useCompass();
@@ -42,11 +43,19 @@ export function StreetMap({ guidance: { layer, going }, me, goal }: Props) {
     <figure className="street-map">
       <canvas ref={canvas} aria-hidden="true" />
       <figcaption>
-        <TurnSign turn={next} left={next ? next.at - progress.at : progress.left} goal={goal.name} />
+        {me ? (
+          <TurnSign turn={next} left={next ? next.at - progress.at : progress.left} goal={goal.name} />
+        ) : (
+          <Sign icon="walk" title={walk.meters < HERE ? "바로 여기예요" : `${goal.name}까지 ${formatMeters(walk.meters)}`}>
+            {leaveBy && walk.meters >= HERE && `${leaveBy}번 출구로 나가요`}
+          </Sign>
+        )}
       </figcaption>
-      <button type="button" className="quiet-button" onClick={() => setLook(look === "me" ? "whole" : "me")}>
-        {look === "me" ? "길 전체" : "내 위치"}
-      </button>
+      {(me || look !== "whole") && (
+        <button type="button" className="quiet-button" onClick={() => setLook(look === "me" || !me ? "whole" : "me")}>
+          {look === "me" || !me ? "길 전체" : "내 위치"}
+        </button>
+      )}
       <small>© OpenStreetMap</small>
     </figure>
   );
@@ -59,14 +68,21 @@ const SIGNS: Record<Turn["side"], IconName> = { 왼쪽: "left", 오른쪽: "righ
 function TurnSign({ turn, left, goal }: { turn: Turn | undefined; left: number; goal: string }) {
   const isHere = left < HERE;
   const where = isHere ? (turn ? "여기서" : "바로 앞") : turn ? `${formatMeters(left)} 앞` : formatMeters(left);
+  const way = turn ? (turn.over ? shortOver(turn.over) : turn.side) : isHere ? "" : "쭉";
+  return (
+    <Sign icon={turn ? SIGNS[turn.side] : "ahead"} title={`${where} ${way}`}>
+      {turn ? describeTurn(turn) : goal}
+    </Sign>
+  );
+}
+
+function Sign({ icon, title, children }: { icon: IconName; title: string; children: ReactNode }) {
   return (
     <p role="status">
-      <Icon name={turn ? SIGNS[turn.side] : "ahead"} />
+      <Icon name={icon} />
       <span>
-        <strong>
-          {where} {turn ? (turn.over ? shortOver(turn.over) : turn.side) : isHere ? "" : "쭉"}
-        </strong>
-        <small>{turn ? describeTurn(turn) : goal}</small>
+        <strong>{title}</strong>
+        <small>{children}</small>
       </span>
     </p>
   );

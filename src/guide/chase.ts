@@ -32,7 +32,7 @@ export interface Chase {
 }
 
 /** 신호에 걸려 서 있어도 언제까지나 서 있는 것은 아니다. */
-const SLOWEST = 0.6;
+export const SLOWEST = 0.6;
 /** 1km를 이보다 빨리 가면 뛰는 것이다. */
 export const RUNNING_PACE = 8.5 * 60;
 /** 1km를 이만큼에 가면 빠른 걸음이다. 더 빨라야 하면 뛴다. */
