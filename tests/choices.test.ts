@@ -4,7 +4,7 @@ import { EASE_WORTH, findEasyRoute, MAX_HEAD_START, SPARE, tollOf } from "../src
 import { setOut, walkOut } from "../src/engine/explore.ts";
 import { findLastRoutes, findRoute, postpone, replay } from "../src/engine/journey.ts";
 import { findDash, findFirstRoute } from "../src/engine/rescue.ts";
-import { dashSeconds, walkSeconds } from "../src/network/network.ts";
+import { dashSeconds, usualNetwork, walkSeconds } from "../src/network/network.ts";
 import { lightestByBruteForce } from "./exhaustive.ts";
 import { createRandom, createRandomNetwork, randomPoint } from "./randomNetwork.ts";
 
@@ -51,6 +51,20 @@ describe("노선이 촘촘한 노선망 300개에서 편한 길은", () => {
       const late = replay(network, easy.leave + SPARE, easy.steps);
       expect(late?.arrive, seed).toBeLessThanOrEqual(DEADLINE);
     }
+  });
+});
+
+describe("노선이 촘촘한 노선망 300개에서 지금 나설 때", () => {
+  it("평소 걸리는 대로 셈하면 막차를 셈하는 식보다 늦게 닿지 않는다", () => {
+    let sooner = 0;
+    for (const { seed, network, home, place } of nights) {
+      const careful = findRoute(network, place, home, 21 * 3600);
+      if (!careful) continue;
+      const usual = findRoute(usualNetwork(network), place, home, 21 * 3600);
+      expect(usual!.arrive, seed).toBeLessThanOrEqual(careful.arrive);
+      if (usual!.arrive < careful.arrive) sooner++;
+    }
+    expect(sooner).toBeGreaterThan(30);
   });
 });
 

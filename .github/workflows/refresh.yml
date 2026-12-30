@@ -46,6 +46,9 @@ jobs:
         run: npm run collect incheonBus incomingBus
       - if: env.SEOUL_OPENAPI_KEY != '' && env.IS_SECOND_DAY == 'false'
         run: npm run collect seoulSubway subwayRiders
+      # 누리집이 답하지 않으면 지난번 것을 쓴다.
+      - continue-on-error: true
+        run: npm run collect subway
       - run: npm run build:data
       - run: npm test
       - run: npm run build

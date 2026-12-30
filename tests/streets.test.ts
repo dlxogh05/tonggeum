@@ -80,6 +80,22 @@ describe("골목길 찾기", () => {
     expect(found!.id).toBe("2");
   });
 
+  it("나서는 출구가 여럿이면 덜 걷는 출구로 나간다", () => {
+    const graph = graphOf([[alley, at(100, 100), at(500, 100)], [alley, at(500, 100), at(500, 400)]]);
+    const exits = [{ x: 100, y: 100 }, { x: 450, y: 100 }];
+    const goal = { x: 500, y: 300 };
+    expect(graph.find(exits, [{ id: 0, place: goal }])!.path[0]).toEqual(exits[1]);
+    expect(graph.measure(exits, [[goal], [{ x: 500, y: 400 }]], 1000).map((stroll) => stroll!.meters)).toEqual([250, 350]);
+    // 갈림길까지 50m인데 40m만 가 보면 못 찾는다.
+    expect(graph.measure(exits, [[goal]], 40)).toEqual([null]);
+  });
+
+  it("이미 그 자리면 남은 길이 0이다", () => {
+    const here = { x: 100, y: 100 };
+    const walk = walkOn(graphOf([[alley, at(100, 100), at(500, 100)]]), here, here);
+    expect(follow(walk, here, 0)).toMatchObject({ left: 0, away: 0 });
+  });
+
   it("먼 길이 아니면 덜 꺾는 쪽으로 간다", () => {
     const graph = graphOf([
       [alley, at(100, 100), at(200, 100)],

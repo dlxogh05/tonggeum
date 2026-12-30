@@ -6,8 +6,11 @@ import "./Sources.css";
 /** 자료에 적힌 기준 달이 month다. 없으면 받은 달을 보여 준다. */
 const SOURCES = [
   { what: "지하철 1~9호선", who: "서울교통공사", url: "https://data.seoul.go.kr/dataList/OA-101/A/1/datasetView.do" },
+  { what: "신분당선", who: "신분당선 누리집", url: "https://www.shinbundang.co.kr/dxline/dxline3_1.jsp" },
+  { what: "GTX-A", who: "GTX-A 누리집", url: "https://www.gtx-a.com/trainT.do" },
   { what: "그 밖의 지하철", who: "국가철도공단", url: "https://www.data.go.kr/data/15013206/standard.do", month: "2026-06" },
   { what: "승강장 깊이", who: "서울교통공사", url: "https://www.data.go.kr/data/15071319/fileData.do" },
+  { what: "갈아타는 시간", who: "서울교통공사", url: "https://www.data.go.kr/data/15044419/fileData.do" },
   { what: "서울 버스", who: "서울특별시", url: "https://data.seoul.go.kr/dataList/OA-15067/S/1/datasetView.do" },
   { what: "경기 버스", who: "경기도", url: "https://www.data.go.kr/data/15080658/openapi.do" },
   { what: "인천 버스", who: "국토교통부 TAGO", url: "https://www.data.go.kr/data/15098529/openapi.do" },

@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { linkBoards } from "../pipeline/build/boards.ts";
 import { traceRun } from "../pipeline/build/busRun.ts";
 import { parseClock, parseFirst, parseLast } from "../pipeline/build/clock.ts";
 import { assertNotShrunk } from "../pipeline/build/guard.ts";
@@ -14,8 +15,9 @@ import type { FrequencySchedule, Schedule } from "../pipeline/build/schedule.ts"
 import { splitLastRun } from "../pipeline/build/seoulBus.ts";
 import { linkTrains } from "../pipeline/build/seoulSubway.ts";
 import { readTrains } from "../pipeline/build/trains.ts";
+import { readTransfers } from "../pipeline/build/transfers.ts";
 import { lateRun, usualEvery } from "../pipeline/build/yearEnd.ts";
-import type { LineKind, TimetableFile } from "../src/network/format.ts";
+import { packDetours, unpackDetours, type LineKind, type TimetableFile } from "../src/network/format.ts";
 
 describe("원본의 시각 읽기", () => {
   it("여러 가지로 적힌 시각을 분으로 바꾼다", () => {
@@ -85,6 +87,45 @@ describe("열차 한 대 읽기", () => {
     const [train] = readTrains([at("문산", 984, 985), at("파주", 989, 989), at("금촌", 994, 994.5), at("서울", 1043, 1043)]);
     expect(train.stations).toEqual(["문산", "금촌", "서울"]);
     expect(train.times).toEqual([985, 994, 1043]);
+  });
+});
+
+describe("열차번호 없이 역마다 붙은 시각표", () => {
+  const up = { day: "평일", end: "다", boards: { 가: "05:30 05:40 24:00(나)", 나: "05:33 05:36 05:43" } };
+  const down = { day: "평일", end: "가", boards: { 다: "06:00 06:10", 나: "06:04 06:14" } };
+
+  it("먼저 온 순서대로 이어 열차로 만들고, 도중에 끝나는 막차와 도중에서 떠나는 열차를 안다", () => {
+    const trains = linkBoards([up, down]).filter(({ stations }) => stations.at(-1) !== "가");
+    expect(trains.map(({ stations, times }) => stations.map((station, i) => `${station}${times[i]}`).join(" ")).sort()).toEqual([
+      "가1440 나1443",
+      "가330 나333 다337",
+      "가340 나343 다347",
+      "나336 다340"
+    ]);
+  });
+
+  it("이어질 열차가 없으면 멈춘다", () => {
+    expect(() => linkBoards([{ ...up, boards: { ...up.boards, 나: "05:33 06:20" } }, down])).toThrow("나에");
+  });
+});
+
+describe("서울교통공사가 잰 환승 시간", () => {
+  it("오가는 두 줄을 하나로 묶고, 다르게 적힌 이름을 맞춘다", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "tonggeum-"));
+    // 파일은 EUC-KR이다. "신사역"과 "신분당선"을 그 글자로 적는다.
+    const euckr = (text: string) =>
+      Buffer.concat([...text].map((letter) => Buffer.from({ 신: "bdc5", 사: "bbe7", 역: "bfaa", 분: "bad0", 당: "b4e7", 선: "bcb1" }[letter] ?? Buffer.from(letter).toString("hex"), "hex")));
+    await writeFile(join(dir, "환승소요시간.csv"), euckr("no,a,b,c,d,e\r\n1,3,신사역,신분당선,156,02:13\r\n"));
+    expect(await readTransfers(dir, new Set(["3호선 신사", "신분당선 신사"]))).toEqual([{ from: "3호선 신사", to: "신분당선 신사", seconds: 133 }]);
+    await expect(readTransfers(dir, new Set(["3호선 신사"]))).rejects.toThrow("신분당선 신사역");
+    await rm(dir, { recursive: true });
+  });
+});
+
+describe("돌아가는 짝", () => {
+  it("줄여 적었다가 펼쳐도 짝이 같고, 시간은 1분이 안 되게 늘기만 한다", () => {
+    const pairs: [number, number, number][] = [[3, 9, 601], [3, 12, Infinity], [40, 2, 300]];
+    expect(unpackDetours(packDetours(pairs))).toEqual([[3, 9, 660], [3, 12, Infinity], [40, 2, 300]]);
   });
 });
 

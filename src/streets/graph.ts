@@ -115,7 +115,7 @@ export class StreetGraph {
 
   /**
    * 한 곳에서 여러 곳까지 한 번에 잰다. 들고나는 자리가 여럿이면(역의 출구) 가장 덜 힘든 데로 간다.
-   * 덜 힘든 길이 farthest(m)를 넘거나 이어진 길이 없으면 null
+   * farthest(m) 안의 갈림길에서 이어지지 않으면 null
    */
   measure(from: readonly Point[], places: readonly (readonly Point[])[], farthest: number): (Stretch | null)[] {
     const found = this.search(from, places.map((ways) => ways.map((place) => ({ id: null, place }))), farthest);

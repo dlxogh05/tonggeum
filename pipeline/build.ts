@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { dayTypes, type StopsFile, type TimetableFile } from "../src/network/format.ts";
 import { buildBasemap } from "./build/basemap.ts";
+import type { BoardFile } from "./build/boards.ts";
 import { measureDetours } from "./build/detours.ts";
 import { readDistricts } from "./build/districts.ts";
 import { encodeDay, numberStops } from "./build/encode.ts";
@@ -17,7 +18,7 @@ import { refresh } from "./build/refresh.ts";
 import type { Schedule } from "./build/schedule.ts";
 import { buildSeoulBus } from "./build/seoulBus.ts";
 import { readStationDepths } from "./build/stationDepths.ts";
-import { buildSeoulSubway, buildSubway } from "./build/subway.ts";
+import { BOARD_LINES, buildSeoulSubway, buildSubway } from "./build/subway.ts";
 import { readTransfers } from "./build/transfers.ts";
 import { readJson } from "./collect/http.ts";
 import { dataDir, rawDir, schedulesDir, streetsDir } from "./paths.ts";
@@ -52,9 +53,11 @@ const transfers = await readTransfers(raw("subway"), new Set(subway.stops.map(({
 const { file, indexOf } = numberStops(schedule, districts, await readStationDepths(raw("subway")), transfers);
 console.log(`정류장 ${indexOf.size.toLocaleString()}곳, 그중 지하철역 ${file.stationLines.length}곳`);
 
-const collectedOn = Object.fromEntries(
-  Object.entries({ "지하철 1~9호선": seoulSubway, ...buses, "서울에 오는 버스 막차": incoming }).map(([name, source]) => [name, source.collectedOn])
+const boards = await Promise.all(
+  BOARD_LINES.map(async ({ name }) => [name, await readJson<BoardFile>(join(raw("subway"), `${name}.json`))] as const)
 );
+const sources = { "지하철 1~9호선": seoulSubway, ...Object.fromEntries(boards), ...buses, "서울에 오는 버스 막차": incoming };
+const collectedOn = Object.fromEntries(Object.entries(sources).map(([name, source]) => [name, source.collectedOn]));
 const stops: StopsFile = { collectedOn, ...file };
 stops.detours = await measureDetours(stops, streetsDir);
 const timetables = dayTypes.map((day) => [day, encodeDay(schedule, day, indexOf)] as const);
