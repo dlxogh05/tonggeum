@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { pathsOf, whereAt } from "../engine/along.ts";
 import type { Journey } from "../engine/journey.ts";
+import { askCompass } from "../guide/useCompass.ts";
 import type { Live } from "../live/approaching.ts";
 import { CityMap, type CityMapHandle } from "../map/CityMap.tsx";
 import type { Scene } from "../map/mapView.ts";
@@ -394,6 +395,7 @@ export function App({ opened }: { opened: Opened }) {
                 ? undefined
                 : ({ journey }) => {
                     stopPreview();
+                    askCompass();
                     setGuided({ journey, place: picked.place, home: homes[choice.home] });
                   }
             }

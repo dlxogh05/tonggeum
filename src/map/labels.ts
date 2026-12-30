@@ -1,5 +1,6 @@
 import type { Point } from "../network/geo.ts";
 import { toScreen, type Camera, type Viewport } from "./camera.ts";
+import { LetterWidths } from "./letterWidths.ts";
 import type { Palette } from "./palette.ts";
 
 export interface Label {
@@ -35,8 +36,7 @@ interface Box {
 
 /** 이름표를 앞에 있는 것부터 놓고, 먼저 놓은 것과 겹치면 건너뛴다. */
 export class Labels {
-  /** 글자마다의 폭. 글자 크기를 1로 친 값이다. */
-  private readonly letterWidths = new Map<string, number>();
+  private readonly letterWidths = new LetterWidths();
 
   draw(
     context: CanvasRenderingContext2D,
@@ -58,7 +58,7 @@ export class Labels {
 
       const size = SIZE[label.kind];
       context.font = `${label.kind === "area" ? 500 : 400} ${size}px ${palette.font}`;
-      const half = (this.widthOf(context, label.name, size) + GAP.x) / 2;
+      const half = (this.letterWidths.of(context, label.name, size) + GAP.x) / 2;
       const box = {
         left: spot.x - half,
         right: spot.x + half,
@@ -77,25 +77,9 @@ export class Labels {
     context.globalAlpha = 1;
   }
 
-  /** 글자 폭을 더한다. 이름을 통째로 재면 폰에서 1초 넘게 걸린다. */
-  private widthOf(context: CanvasRenderingContext2D, name: string, size: number): number {
-    let width = 0;
-    for (const letter of name) {
-      // 한글은 어느 글자나 폭이 같다.
-      const sample = letter >= "가" && letter <= "힣" ? "가" : letter;
-      let letterWidth = this.letterWidths.get(sample);
-      if (letterWidth === undefined) {
-        letterWidth = context.measureText(sample).width / size;
-        this.letterWidths.set(sample, letterWidth);
-      }
-      width += letterWidth * size;
-    }
-    return width;
-  }
-
   /** 글꼴이 바뀌면 폭을 다시 잰다. */
   forgetWidths(): void {
-    this.letterWidths.clear();
+    this.letterWidths.forget();
   }
 }
 

@@ -23,7 +23,7 @@ async function openPage(request) {
   return fetch(request, { signal: AbortSignal.timeout(PATIENCE_MS) }).catch(() => kept);
 }
 
-/** 나머지 파일은 이름에 내용의 해시가 붙어 있어 바뀌는 일이 없다. */
+/** 나머지 파일은 이름에 내용의 해시가 붙어 있어 바뀌는 일이 없다. 해시가 없는 골목 자료는 다음에 열 때 지워지고 새로 받는다. */
 async function openFile(request) {
   const kept = await caches.match(request);
   if (kept) return kept;

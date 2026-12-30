@@ -46,7 +46,7 @@ describe("페이스", () => {
 });
 
 describe("차를 탈 수 있는지", () => {
-  const situation = (more: Partial<Situation> = {}): Situation => ({ now: NOON, meters: 600, access: 0, speed: 1.2, pace: 450, ...more });
+  const situation = (more: Partial<Situation> = {}): Situation => ({ now: NOON, meters: 600, access: 0, waiting: 0, speed: 1.2, pace: 450, ...more });
 
   it("넉넉함 · 서두르기 · 뛰기 · 놓침을 가른다", () => {
     const verdictIn = (seconds: number) => chase(situation(), NOON + seconds).verdict;
@@ -57,6 +57,15 @@ describe("차를 탈 수 있는지", () => {
     expect(chase(situation(), NOON + 620).verdict).toBe("easy");
     expect(chase(situation({ access: 180 }), NOON + 620).verdict).not.toBe("easy");
     expect(reachOf(situation({ access: 180 })).running - reachOf(situation()).running).toBe(90);
+  });
+
+  it("신호등에서 기다릴 시간도 든다. 신호가 맞으면 탈 수 있는 차는 놓친다고 하지 않는다", () => {
+    expect(chase(situation({ waiting: 60 }), NOON + 620).verdict).toBe("hurry");
+    expect(chase(situation({ waiting: 60 }), NOON + 280).verdict).toBe("run");
+  });
+
+  it("정해 둔 페이스보다 빨리 뛰고 있으면 그 빠르기로 센다", () => {
+    expect(chase(situation({ speed: 3 }), NOON + 210).verdict).toBe("run");
   });
 
   it("신호에 걸려 서 있어도 닿는 때를 끝없이 미루지 않는다", () => {

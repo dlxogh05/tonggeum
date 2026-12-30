@@ -3,6 +3,15 @@ export interface Palette {
   land: string;
   water: string;
   railway: string;
+  /** 다가가야 보이는 것들 */
+  green: string;
+  building: string;
+  path: string;
+  street: string;
+  road: string;
+  crossing: string;
+  lamp: string;
+  amber: string;
   ink: string;
   dim: string;
   exit: string;
@@ -17,6 +26,14 @@ export function readPalette(element: Element): Palette {
     land: color("land"),
     water: color("water"),
     railway: color("railway"),
+    green: color("green"),
+    building: color("building"),
+    path: color("path"),
+    street: color("street"),
+    road: color("road"),
+    crossing: color("crossing"),
+    lamp: color("lamp"),
+    amber: color("amber"),
     ink: color("ink"),
     dim: color("ink-dim"),
     exit: color("exit"),
