@@ -48,6 +48,11 @@
     flex: none;
     margin-inline: -0.375rem -0.625rem;
   }
+
+  & .news {
+    color: var(--ink-soft);
+    font-size: 0.875rem;
+  }
 }
 
 .sheet {
@@ -83,6 +88,11 @@
   }
 
   .app[data-picked] .origin {
+    display: none;
+  }
+
+  /* 동네 목록에서는 지도에 자리를 내주고, 갈 길을 볼 때 보인다. */
+  .app:not([data-picked]) .news {
     display: none;
   }
 }

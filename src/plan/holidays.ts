@@ -58,6 +58,14 @@ const HOLIDAYS = new Set([
 /** 서울시가 시내버스 막차를 새벽 1시까지 늦추는 밤. 2026년에는 12월 31일까지이고 일요일과 공휴일은 뺀다. */
 const LATE_NIGHTS = new Set(["2026-12-30", "2026-12-31"]);
 
+/** 시각표에 넣지 못한 그날의 운행 */
+const NEWS: Record<string, string> = {
+  // https://www.seoul.go.kr/story/bell/pc.html (2026-12-30 확인)
+  "2026-12-31":
+    "오늘은 1~9호선 서울 구간이 새벽 2시까지 다녀요. 늘어난 시각은 또타 앱에 있어요. 종각역은 밤 11시부터 서지 않고, 그 앞 종로는 버스가 안 다녀요."
+};
+
 /** date는 "2027-05-05" 꼴 */
 export const isHoliday = (date: string) => HOLIDAYS.has(date);
 export const isLateNight = (date: string) => LATE_NIGHTS.has(date);
+export const newsOf = (date: string): string | null => NEWS[date] ?? null;

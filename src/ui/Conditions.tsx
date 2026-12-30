@@ -11,7 +11,7 @@ interface Props {
 
 const DAY_NAMES: Record<DayType, string> = { weekday: "평일", saturday: "토요일", holiday: "일요일·공휴일" };
 /** 고르기 전에도 늘 보이는 이름이라 좁은 화면에서 한 줄에 들어가게 줄인다. */
-const TODAY_NAMES: Record<ServiceDay, string> = { ...DAY_NAMES, holiday: "휴일", late: "막차 연장" };
+const TODAY_NAMES: Record<ServiceDay, string> = { ...DAY_NAMES, holiday: "휴일", late: "연장" };
 const DEADLINES = [22, 23, 24, 25, 26].map(hours);
 const WALKS = [10 * 60, 15 * 60];
 

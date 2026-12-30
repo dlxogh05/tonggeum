@@ -1,5 +1,5 @@
 import type { DayType } from "../network/format.ts";
-import { isHoliday, isLateNight } from "./holidays.ts";
+import { isHoliday, isLateNight, newsOf } from "./holidays.ts";
 
 /** 시각은 그날 0시부터 센 초다. 새벽 1시는 25시로 이어서 센다. */
 export const hours = (count: number) => count * 3600;
@@ -24,6 +24,8 @@ export interface Tonight {
   time: number;
   /** 그 밤이 시작된 날의 0시(한국 시각) */
   midnight: Date;
+  /** 시각표에 없는 그날의 운행. 없으면 null */
+  news: string | null;
 }
 
 export function tonightAt(now: Date): Tonight {
@@ -34,7 +36,8 @@ export function tonightAt(now: Date): Tonight {
     day: serviceDayOf(new Date(dayStart)),
     tomorrow: serviceDayOf(new Date(dayStart + DAY_MS)),
     time: Math.floor((now.getTime() - midnight.getTime()) / 1000),
-    midnight
+    midnight,
+    news: newsOf(dateOf(new Date(dayStart)))
   };
 }
 
@@ -46,10 +49,12 @@ export const DAY_AFTER: Record<ServiceDay, DayType> = {
   holiday: "weekday"
 };
 
+const dateOf = (date: Date) => date.toISOString().slice(0, 10);
+
 /** date의 UTC 날짜를 한국 날짜로 읽는다. */
 function serviceDayOf(date: Date): ServiceDay {
   const weekday = date.getUTCDay();
-  const day = date.toISOString().slice(0, 10);
+  const day = dateOf(date);
   if (weekday === 0 || isHoliday(day)) return "holiday";
   if (weekday === 6) return "saturday";
   return isLateNight(day) ? "late" : "weekday";

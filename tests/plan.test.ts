@@ -46,6 +46,13 @@ describe("오늘 밤", () => {
     expect(at("2027-01-01T01:00")).toMatchObject({ day: "late", tomorrow: "holiday" });
     expect(at("2027-01-01T22:00").day).toBe("holiday");
   });
+
+  it("지하철이 2시까지 다니는 것은 12월 31일 밤에만 알린다", () => {
+    expect(at("2026-12-30T23:00").news).toBeNull();
+    expect(at("2026-12-31T23:00").news).toContain("새벽 2시");
+    expect(at("2027-01-01T01:30").news).toContain("새벽 2시");
+    expect(at("2027-01-01T05:00").news).toBeNull();
+  });
 });
 
 describe("시각 적기", () => {

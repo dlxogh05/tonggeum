@@ -259,6 +259,7 @@ export function App() {
             />
           </div>
         )}
+        {now !== null && tonight.news && <p className="news">{tonight.news}</p>}
       </div>
 
       <main className="sheet" ref={sheet}>
