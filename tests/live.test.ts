@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import live from "../api/live.ts";
 import type { Journey, Ride } from "../src/engine/journey.ts";
 import type { Train } from "../src/engine/trains.ts";
 import { lastCallOf, liveQuery, look } from "../src/live/approaching.ts";
@@ -17,6 +16,9 @@ const answerWith = (answers: Record<string, unknown>) =>
     return Response.json(body);
   });
 
+/** 받은 답을 나눠 쓰므로 시험마다 새로 띄운다. */
+let live: typeof import("../api/live.ts").default;
+
 const ask = async (query: string) => {
   const response = await live.fetch(new Request(`https://example.com/api/live?${query}`));
   return { status: response.status, headers: response.headers, body: await response.json() };
@@ -25,7 +27,9 @@ const ask = async (query: string) => {
 const NOW = new Date("2026-12-29T00:20:30+09:00");
 
 describe("실시간 정보를 묻는 서버 함수", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    vi.resetModules();
+    live = (await import("../api/live.ts")).default;
     vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
     vi.stubEnv("DATA_GO_KR_KEY", "secret%2Bkey");
     vi.stubEnv("SEOUL_SUBWAY_KEY", "subway-secret");
@@ -142,8 +146,10 @@ describe("실시간 정보를 묻는 서버 함수", () => {
     ]);
   });
 
-  const trainsAt = async (station: string, realtimeArrivalList: unknown[]) => {
-    answerWith({ [`Arrival/0/40/${encodeURIComponent(station)}`]: { errorMessage: { code: "INFO-000" }, realtimeArrivalList } });
+  const trainsAt = async (station: string, realtimeArrivalList: object[]) => {
+    const rows = realtimeArrivalList.map((train) => ({ ...train, statnNm: station }));
+    const elsewhere = { ...rows[0], statnNm: "다른 역", btrainNo: "9999" };
+    answerWith({ "Arrival/ALL": { errorMessage: { code: "INFO-000" }, realtimeArrivalList: [elsewhere, ...rows] } });
     return (await ask(`station=${encodeURIComponent(station)}`)).body.trains;
   };
 
@@ -183,10 +189,27 @@ describe("실시간 정보를 묻는 서버 함수", () => {
     ]);
   });
 
+  it("지하철은 모든 역을 한 번에 받아 20초 동안 나눠 쓰고, 그러지 못하면 한 역만 묻는다", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const asked: string[] = [];
+    let code = "INFO-200";
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url.includes("/ALL") ? "모두" : "한 역");
+      return Response.json({ code: url.includes("/ALL") ? code : "INFO-200" });
+    });
+    for (const station of ["강남", "역삼", "선릉"]) await ask(`station=${station}`);
+    expect(asked).toEqual(["모두"]);
+    vi.setSystemTime(NOW.getTime() + 20_000);
+    code = "ERROR-500";
+    expect((await ask("station=강남")).status).toBe(200);
+    expect(asked).toEqual(["모두", "모두", "한 역"]);
+  });
+
   it("오는 열차가 없는 것과 묻지 못한 것을 가른다", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     answerWith({ Arrival: { status: 500, code: "INFO-200" } });
     expect(await ask("station=강남")).toMatchObject({ status: 200, body: { trains: [] } });
+    vi.setSystemTime(NOW.getTime() + 20_000);
     answerWith({ Arrival: { status: 500, code: "ERROR-404" } });
     expect((await ask("station=강남")).status).toBe(502);
   });

@@ -168,13 +168,7 @@ const SUBWAY_LINES: Record<string, string> = {
 };
 
 async function trainsTo(station: string): Promise<LiveTrain[]> {
-  const key = process.env.SEOUL_SUBWAY_KEY ?? "";
-  // 열차가 없거나 묻지 못했으면 errorMessage 없이 code만 온다. INFO-200은 오는 열차가 없다는 뜻이다.
-  const { errorMessage, code = errorMessage?.code, realtimeArrivalList } = await ask(
-    `${SUBWAY}/${key}/json/realtimeStationArrival/0/40/${encodeURIComponent(station)}`
-  );
-  if (!["INFO-000", "INFO-200"].includes(code)) throw new Upstream(`지하철 ${code}`);
-  const trains = listOf(realtimeArrivalList)
+  const trains = (await rowsAt(station))
     .filter(({ arvlCd }) => arvlCd !== LEFT)
     .map((train) => {
       const line = SUBWAY_LINES[String(train.subwayId)] ?? "";
@@ -196,6 +190,28 @@ async function trainsTo(station: string): Promise<LiveTrain[]> {
   // 1호선은 두 운영사가 같은 열차를 따로 알려 주기도 한다. 나중에 적은 것만 남긴다.
   const oldestFirst = trains.toSorted((a, b) => (b.ago ?? 0) - (a.ago ?? 0));
   return [...new Map(oldestFirst.map((train) => [train.id, train])).values()];
+}
+
+/** 하루에 1,000번까지만 답해 주므로, 모든 역을 한 번에 받아 이만큼(ms) 나눠 쓴다. 밤 다섯 시간 동안 쉬지 않고 물어도 900번이다. */
+const SHARED_MS = 20_000;
+let everywhere: { at: number; rows: Promise<Row[]> } | null = null;
+
+async function rowsAt(station: string): Promise<Row[]> {
+  if (!everywhere || Date.now() - everywhere.at >= SHARED_MS) everywhere = { at: Date.now(), rows: askSubway("ALL") };
+  try {
+    return (await everywhere.rows).filter(({ statnNm }) => statnNm === station);
+  } catch (error) {
+    console.error("모든 역을 받지 못해 한 역만 물어요.", error instanceof Upstream ? error.message : (error as Error).name);
+    return askSubway(`0/40/${encodeURIComponent(station)}`);
+  }
+}
+
+async function askSubway(range: string): Promise<Row[]> {
+  const key = process.env.SEOUL_SUBWAY_KEY ?? "";
+  // 열차가 없거나 묻지 못했으면 errorMessage 없이 code만 온다. INFO-200은 오는 열차가 없다는 뜻이다.
+  const { errorMessage, code = errorMessage?.code, realtimeArrivalList } = await ask(`${SUBWAY}/${key}/json/realtimeStationArrival/${range}`);
+  if (!["INFO-000", "INFO-200"].includes(code)) throw new Upstream(`지하철 ${code}`);
+  return listOf(realtimeArrivalList);
 }
 
 /** 물은 역을 이미 떠났다는 arvlCd */
