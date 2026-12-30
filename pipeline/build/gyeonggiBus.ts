@@ -118,7 +118,8 @@ function toPatterns(
       stops: ids,
       orders: rows.map((row) => Number(row.staOrder)),
       minutes: run?.minutes ?? guess,
-      first: Math.min(parsed.first, last),
+      // 한 번만 다니는 버스는 첫차가 곧 막차다.
+      first: parsed.first === parsed.last ? last : Math.min(parsed.first, last),
       last,
       every: parsed.every,
       turn,

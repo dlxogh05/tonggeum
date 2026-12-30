@@ -96,6 +96,10 @@ describe("정류장 시각으로 막차 한 대 되살리기", () => {
     expect(traceRun([1400, 1403, 1290, 1409, 1412], expected)).toEqual({ start: 1400, minutes: [0, 3, 6, 9, 12] });
   });
 
+  it("어림이 같은 이웃 정류장도 저마다 적힌 시각을 쓴다", () => {
+    expect(traceRun([1400, 1405, 1407, 1412], [0, 5, 5, 10])).toEqual({ start: 1400, minutes: [0, 5, 7, 12] });
+  });
+
   it("맞는 시각이 절반도 안 되면 믿지 않는다", () => {
     expect(traceRun([1400, null, null, null, 1412], expected)).toBeNull();
   });
@@ -269,12 +273,13 @@ describe("경기 버스의 요일과 방향", () => {
     expect(frequencies[1].minutes).toEqual(frequencies[0].minutes);
   });
 
-  it("서울시가 막차를 공개한 노선은 그 시각으로 싣고, 다른 요일의 막차도 그만큼 옮긴다", async () => {
+  it("서울시가 막차를 공개한 노선은 그 시각으로 싣고, 다른 요일의 막차도 그만큼 옮긴다. 한 번만 다니면 그 한 대를 옮긴다", async () => {
     const dir = await mkdtemp(join(tmpdir(), "tonggeum-"));
     const hours = { upFirstTime: "06:00", upLastTime: "23:00", npeekAlloc: "10" };
     const routes = [
       { ...hours, routeTypeCd: "13", routeId: "1", routeName: "공개", satUpFirstTime: "06:00", satUpLastTime: "22:30", satNpeekAlloc: "10" },
-      { ...hours, routeTypeCd: "13", routeId: "2", routeName: "거리" }
+      { ...hours, routeTypeCd: "13", routeId: "2", routeName: "거리" },
+      { routeTypeCd: "13", routeId: "3", routeName: "한 번", upFirstTime: "08:00", upLastTime: "08:00" }
     ];
     const stops = [0, 5].map((i) => ({ staOrder: `${i + 1}`, stationId: `${i}`, stationName: `${i}`, x: "127", y: `37.0${i}` }));
     await writeFile(join(dir, "route.txt"), table(routes));
@@ -282,11 +287,15 @@ describe("경기 버스의 요일과 방향", () => {
       join(dir, "routestation.txt"),
       table(routes.flatMap(({ routeId }) => stops.map((stop) => ({ ...stop, routeId, upDown: "상행" }))))
     );
-    const [weekday, saturday, other] = (
+    const [weekday, saturday, other, single] = (
       await buildGyeonggiBus(dir, {
         1: [
           ["0", 22 * 60 + 50],
           ["5", 23 * 60 + 2]
+        ],
+        3: [
+          ["0", 8 * 60 + 4],
+          ["5", 8 * 60 + 16]
         ]
       })
     ).frequencies;
@@ -294,6 +303,7 @@ describe("경기 버스의 요일과 방향", () => {
     expect(weekday).toMatchObject({ days: ["weekday"], last: 22 * 60 + 50, minutes: [0, 12], estimated: "공개" });
     expect(saturday).toMatchObject({ days: ["saturday"], last: 22 * 60 + 20, minutes: [0, 12], estimated: "공개" });
     expect(other).toMatchObject({ line: "거리", last: 23 * 60, estimated: "거리" });
+    expect(single).toMatchObject({ line: "한 번", first: 8 * 60 + 4, last: 8 * 60 + 4 });
   });
 
   it("배차를 모르는 노선은 시각을 아는 첫차와 막차만 싣는다", async () => {

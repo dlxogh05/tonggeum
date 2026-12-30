@@ -49,7 +49,7 @@ export function traceRun(times: readonly (number | null)[], expected: readonly n
     const after = trusted.findIndex((k) => k >= i);
     const right = trusted[after] ?? trusted.at(-1)!;
     const left = after > 0 ? trusted[after - 1] : right;
-    if (after <= 0) return times[right]! + (expected[i] - expected[right]);
+    if (after <= 0 || right === i) return times[right]! + (expected[i] - expected[right]);
     const share = (expected[i] - expected[left]) / (expected[right] - expected[left] || 1);
     return times[left]! + share * (times[right]! - times[left]!);
   });

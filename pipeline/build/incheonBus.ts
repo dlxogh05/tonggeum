@@ -44,6 +44,7 @@ export async function buildIncheonBus(dir: string, lastTimes: LastTimes = {}): P
     const pace = TYPICAL_PACE[kind] ?? 1;
     const guess = estimateMinutes(stops).map((minute) => Math.round(minute * pace));
     const run = traceLastRun(lastTimes[seoulIdOf(routeid)], stops.map(({ id }) => seoulIdOf(id)), guess, last);
+    const lastStart = run?.start ?? last;
 
     for (const [every, days] of Map.groupBy(dayTypes, (day) => interval(info, day))) {
       const pattern = keepServed(
@@ -55,8 +56,8 @@ export async function buildIncheonBus(dir: string, lastTimes: LastTimes = {}): P
           stops: stops.map((stop) => stop.id),
           orders,
           minutes: run?.minutes ?? guess,
-          first: Math.min(first, run?.start ?? last),
-          last: run?.start ?? last,
+          first: first === last ? lastStart : Math.min(first, lastStart),
+          last: lastStart,
           every,
           turn: inbound.length > 0 ? outbound.length - 1 : undefined,
           estimated: run ? "공개" : "거리"
