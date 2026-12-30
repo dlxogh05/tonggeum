@@ -13,9 +13,15 @@ export type Collected<T> = T & {
  * 서울·인천 버스와 1~9호선은 인증키가 있어야 받을 수 있다. 원본을 새로 받은 것만 다시 만들어 남기고,
  * 받지 못한 것은 지난번에 남긴 것을 쓴다.
  */
-export async function refresh<T>(rawFile: string, keptFile: string, build: () => Promise<T>): Promise<Collected<T>> {
+export async function refresh<T>(
+  rawFile: string,
+  keptFile: string,
+  build: (collectedAt: Date, kept: T | null) => Promise<T>
+): Promise<Collected<T>> {
   if (!existsSync(rawFile)) return readJson<Collected<T>>(keptFile);
-  const collected = { collectedOn: koreanDate((await stat(rawFile)).mtime), ...(await build()) };
+  const { mtime } = await stat(rawFile);
+  const kept = existsSync(keptFile) ? await readJson<T>(keptFile) : null;
+  const collected = { collectedOn: koreanDate(mtime), ...(await build(mtime, kept)) };
   await save(keptFile, JSON.stringify(collected));
   return collected;
 }

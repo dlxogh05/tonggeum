@@ -1,4 +1,5 @@
-import { dayTypes, type LineKind } from "../../src/network/format.ts";
+import { dayTypes, type DayType, type LineKind } from "../../src/network/format.ts";
+import { hours, tonightAt } from "../../src/plan/clock.ts";
 import { readSeoulBusRoutes, readSeoulBusStops, type SeoulBusRoute, type SeoulBusStop } from "../collect/seoulBus.ts";
 import { estimateMinutes, traceRun, type BusRun } from "./busRun.ts";
 import { parseFirst, parseLast } from "./clock.ts";
@@ -28,9 +29,15 @@ const MAX_LATER_THAN_STOP = 5;
 /** 막차가 서지 않는 정류장이 이만큼은 돼야 그 앞차를 따로 싣는다. 이보다 적으면 옆 정류장에서 타면 된다. */
 const MIN_EARLIER_STOPS = 2;
 
-export async function buildSeoulBus(dir: string): Promise<Schedule> {
+/** 서울시는 정류장의 첫차·막차 시각을 아침마다 어제 것으로 바꾼다. 이 시각(시) 전에 받은 것은 그제 것으로 본다. */
+const UPDATED_BY = 8;
+
+/** kept는 지난번에 만든 시각표. 정류장 시각은 하루치라서, 이번에 받은 요일만 바꾸고 다른 요일은 지난번 것을 둔다. */
+export async function buildSeoulBus(dir: string, collectedAt: Date, kept: Schedule | null): Promise<Schedule> {
   const schedule: Schedule = { stops: [], frequencies: [], trains: [] };
   const skipped: string[] = [];
+  const day = observedDay(collectedAt);
+  const keptRuns = Map.groupBy(kept?.frequencies ?? [], ({ route }) => route);
 
   for (const route of await readSeoulBusRoutes(dir)) {
     const kind = KINDS[route.routeType];
@@ -38,28 +45,53 @@ export async function buildSeoulBus(dir: string): Promise<Schedule> {
     const rows = await readSeoulBusStops(dir, route.busRouteId);
     const stops = rows.map(toStop);
     const lastTimes = kind === "심야" ? new Map<number, number>() : readLastTimes(route, rows);
-    const patterns = toPatterns(route, kind, rows)
+    const patterns = toPatterns(route, kind, rows, day)
       .flatMap((pattern) => splitLastRun(pattern, lastTimes))
       .flatMap((pattern) => keepServed(pattern, stops) ?? []);
     if (patterns.length === 0) skipped.push(route.busRouteNm);
-    schedule.frequencies.push(...patterns);
     const late = patterns.length > 0 && lateRun(route, patterns[0]);
-    if (late) schedule.frequencies.push(late);
+    const runs = late ? [...patterns, late] : patterns;
+    schedule.frequencies.push(...replaceDay(keptRuns.get(`S${route.busRouteId}`) ?? [], runs, day));
     schedule.stops.push(...stops);
   }
+  // 이번에 받은 노선에서는 빠졌어도 지난번 운행이 서는 정류장은 남긴다.
+  const served = new Set(schedule.frequencies.flatMap(({ stops }) => stops));
+  schedule.stops.unshift(...(kept?.stops ?? []).filter(({ id }) => served.has(id)));
 
   console.log(`서울버스: 운행 ${schedule.frequencies.length}개, 시각을 알 수 없어 뺀 노선 ${skipped.join(" ") || "없음"}`);
   return schedule;
+}
+
+/** 받은 시각이 어느 요일에 다닌 버스의 것인지 */
+export function observedDay(collectedAt: Date): DayType {
+  const { day } = tonightAt(new Date(collectedAt.getTime() - hours(24 + UPDATED_BY - 5) * 1000));
+  return day === "late" ? "weekday" : day;
+}
+
+/** 한 노선의 지난번 운행에서 하루치만 새것으로 바꾼다. 처음 보는 노선은 모든 요일에 새것을 쓰고, 새 시각을 읽지 못했으면 지난번 것을 둔다. */
+export function replaceDay(kept: FrequencySchedule[], fresh: FrequencySchedule[], day: DayType): FrequencySchedule[] {
+  if (fresh.length === 0) return kept;
+  if (kept.length === 0) return fresh.map((run) => (run.isLate ? run : { ...run, days: dayTypes }));
+  const hasLate = fresh.some(({ isLate }) => isLate);
+  const others = kept
+    .filter(({ isLate }) => !(isLate && hasLate))
+    .map((run) => ({ ...run, days: run.days.filter((other) => other !== day) }));
+  // 요일만 다른 운행은 하나로 적는다.
+  const same = Map.groupBy([...fresh, ...others], ({ days: _, ...run }) => JSON.stringify(run));
+  return [...same.values()].flatMap((runs) => {
+    const days = dayTypes.filter((other) => runs.some((run) => run.days.includes(other)));
+    return days.length > 0 ? [{ ...runs[0], days }] : [];
+  });
 }
 
 function toStop(row: SeoulBusStop): Stop {
   return { id: row.station, name: row.stationNm, lat: Number(row.gpsY), lon: Number(row.gpsX) };
 }
 
-function toPatterns(route: SeoulBusRoute, kind: LineKind, rows: SeoulBusStop[]): FrequencySchedule[] {
+function toPatterns(route: SeoulBusRoute, kind: LineKind, rows: SeoulBusStop[], day: DayType): FrequencySchedule[] {
   const turn = rows.findIndex((row) => row.transYn === "Y");
   const halves = turn < 0 ? [rows] : [rows.slice(0, turn + 1), rows.slice(turn + 1)];
-  const runs = halves.filter((half) => half.length > 1).map((half) => traceHalf(route, kind, half));
+  const runs = halves.filter((half) => half.length > 1).map((half) => traceHalf(route, kind, half, day));
 
   const [out, back] = runs;
   const listed = parseLast(route.lastBusTm.slice(8, 12));
@@ -81,7 +113,7 @@ function toPatterns(route: SeoulBusRoute, kind: LineKind, rows: SeoulBusStop[]):
   return runs.filter((run) => run !== null);
 }
 
-function traceHalf(route: SeoulBusRoute, kind: LineKind, rows: SeoulBusStop[]): FrequencySchedule | null {
+function traceHalf(route: SeoulBusRoute, kind: LineKind, rows: SeoulBusStop[], day: DayType): FrequencySchedule | null {
   const expected = estimateMinutes(rows.map(toStop));
   const first = traceRun(rows.map((row) => parseFirst(row.beginTm)), expected);
   const lastTimes = readLastTimes(route, rows);
@@ -92,7 +124,7 @@ function traceHalf(route: SeoulBusRoute, kind: LineKind, rows: SeoulBusStop[]): 
     line: route.busRouteNm,
     kind,
     route: `S${route.busRouteId}`,
-    days: dayTypes,
+    days: [day],
     stops: rows.map((row) => row.station),
     orders: rows.map((row) => Number(row.seq)),
     minutes: last.minutes,

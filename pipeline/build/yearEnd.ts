@@ -5,7 +5,7 @@ import type { FrequencySchedule } from "./schedule.ts";
 
 /**
  * 서울시는 2026년 12월 17~31일에 시내버스 막차를 새벽 1시까지 늦추고(일요일·공휴일 제외) 심야버스를 늘린다.
- * 이때 받은 노선 정보에는 늦춘 막차와 줄인 배차가 적혀 있다. 정류장마다 적힌 막차는 평소 그대로다.
+ * 이때 받은 노선 정보에는 늦춘 막차와 줄인 배차가 적혀 있다. 12월 28일 월요일에 받은 정류장 시각은 늦추지 않은 일요일 밤 것이다.
  * https://www.seoul.go.kr/news/news_report.do?nttNo=471854&srchCtgry=467
  */
 const PERIOD = { from: "20261217", to: "20261231" };

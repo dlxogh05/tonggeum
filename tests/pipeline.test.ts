@@ -12,7 +12,7 @@ import { traceLastRun, type LastTimes } from "../pipeline/build/incomingBus.ts";
 import { keepServed } from "../pipeline/build/passThrough.ts";
 import { refresh } from "../pipeline/build/refresh.ts";
 import type { FrequencySchedule, Schedule } from "../pipeline/build/schedule.ts";
-import { splitLastRun } from "../pipeline/build/seoulBus.ts";
+import { observedDay, replaceDay, splitLastRun } from "../pipeline/build/seoulBus.ts";
 import { linkTrains } from "../pipeline/build/seoulSubway.ts";
 import { readTrains } from "../pipeline/build/trains.ts";
 import { readTransfers } from "../pipeline/build/transfers.ts";
@@ -225,6 +225,43 @@ describe("막차가 서지 않는 정류장", () => {
 
   it("몇 분 차이는 같은 차로 본다", () => {
     expect(splitLastRun(run, lastTimes(0, -5, 3, 0, 0)).map(({ stops, last }) => [stops.join(""), last])).toEqual([["abcde", 1430]]);
+  });
+});
+
+describe("하루치씩 공개되는 서울 버스의 막차", () => {
+  const run = (last: number, days: FrequencySchedule["days"]): FrequencySchedule => ({
+    line: "서초18",
+    kind: "마을",
+    route: "S1",
+    days,
+    stops: ["사당", "우면"],
+    minutes: [0, 20],
+    first: 360,
+    last,
+    every: 12
+  });
+
+  it("아침에 받은 것은 어제, 그보다 일찍 받은 것은 그제 다닌 버스의 시각이다", () => {
+    expect(observedDay(new Date("2027-01-03T10:00:00+09:00"))).toBe("saturday");
+    expect(observedDay(new Date("2027-01-04T10:00:00+09:00"))).toBe("holiday");
+    expect(observedDay(new Date("2027-01-05T10:00:00+09:00"))).toBe("weekday");
+    expect(observedDay(new Date("2027-01-05T05:00:00+09:00"))).toBe("holiday");
+    // 삼일절 다음 날
+    expect(observedDay(new Date("2027-03-02T10:00:00+09:00"))).toBe("holiday");
+  });
+
+  it("받은 요일만 바꾸고 다른 요일은 지난번 것을 둔다", () => {
+    const kept = [run(1300, ["weekday", "saturday", "holiday"])];
+    expect(replaceDay(kept, [run(1390, ["weekday"])], "weekday")).toEqual([
+      run(1390, ["weekday"]),
+      run(1300, ["saturday", "holiday"])
+    ]);
+    expect(replaceDay(kept, [run(1300, ["holiday"])], "holiday")).toEqual(kept);
+  });
+
+  it("처음 보는 노선은 모든 요일에 쓰고, 새 시각을 읽지 못한 노선은 지난번 것을 둔다", () => {
+    expect(replaceDay([], [run(1390, ["weekday"])], "weekday")).toEqual([run(1390, ["weekday", "saturday", "holiday"])]);
+    expect(replaceDay([run(1300, ["weekday"])], [], "weekday")).toEqual([run(1300, ["weekday"])]);
   });
 });
 

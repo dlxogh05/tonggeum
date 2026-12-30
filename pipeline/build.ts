@@ -31,11 +31,12 @@ import { dataDir, rawDir, schedulesDir, shapesDir, streetsDir, tracksFile } from
 
 const raw = (name: string) => join(rawDir, name);
 const published = (name: string) => join(dataDir, `${name}.json`);
-const collected = <T>(name: string, listFile: string, build: (dir: string) => Promise<T>) =>
-  refresh(join(raw(name), listFile), join(schedulesDir, `${name}.json`), () => build(raw(name)));
-const collectedSchedule = (name: string, listFile: string, build: (dir: string) => Promise<Schedule>) =>
-  collected(name, listFile, async (dir) => {
-    const schedule = await build(dir);
+type Build<T> = (dir: string, collectedAt: Date, kept: T | null) => Promise<T>;
+const collected = <T>(name: string, listFile: string, build: Build<T>) =>
+  refresh<T>(join(raw(name), listFile), join(schedulesDir, `${name}.json`), (...args) => build(raw(name), ...args));
+const collectedSchedule = (name: string, listFile: string, build: Build<Schedule>) =>
+  collected<Schedule>(name, listFile, async (...args) => {
+    const schedule = await build(...args);
     // 노선마다 되풀이되는 정류장은 하나씩만 남긴다.
     return { ...schedule, stops: [...new Map(schedule.stops.map((stop) => [stop.id, stop])).values()] };
   });
