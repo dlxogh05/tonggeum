@@ -11,6 +11,8 @@ interface Props {
   now: number | null;
   lit: Lit | null;
   isPlaying: boolean;
+  /** 재생 단추를 누르면 무엇이 보이는지 */
+  playLabel: string;
   onChange(time: number): void;
   onPlay(): void;
   /** 이 시각에 집에 갈 수 있는 곳이 얼마나 되는지 */
@@ -27,7 +29,7 @@ const shareOfNight = (time: number) => (time - EVENING) / (DAWN - EVENING);
  * 저녁 아홉 시부터 새벽 다섯 시까지. 막대는 그 시각에 불이 켜진 곳의 수다.
  * 막대 색은 그때 막차가 끊기는 곳이 지금 지도에서 띠는 색이고, 붉은 부분은 심야버스로만 갈 수 있는 곳이다.
  */
-export function TimeBar({ time, now, lit, isPlaying, onChange, onPlay, children }: Props) {
+export function TimeBar({ time, now, lit, isPlaying, playLabel, onChange, onPlay, children }: Props) {
   const glow = useId();
   const embers = useId();
   const bars = useMemo(() => lit && { last: drawBars(lit.last, lit), overnight: drawBars(lit.overnight, lit) }, [lit]);
@@ -46,7 +48,7 @@ export function TimeBar({ time, now, lit, isPlaying, onChange, onPlay, children 
           <button
             type="button"
             className="icon-button"
-            aria-label={isPlaying ? "멈추기" : "밤이 지나가는 모습 보기"}
+            aria-label={isPlaying ? "멈추기" : playLabel}
             onClick={onPlay}
           >
             <Icon name={isPlaying ? "pause" : "play"} />

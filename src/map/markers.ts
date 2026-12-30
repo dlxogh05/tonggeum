@@ -116,6 +116,24 @@ export function drawPlace(context: CanvasRenderingContext2D, { x, y }: Point, pa
   context.restore();
 }
 
+/** 귀갓길을 가고 있는 나 */
+export function drawMe(context: CanvasRenderingContext2D, { x, y }: Point, palette: Palette): void {
+  context.save();
+  context.fillStyle = palette.exit;
+  context.globalAlpha = 0.25;
+  context.beginPath();
+  context.arc(x, y, 20, 0, Math.PI * 2);
+  context.fill();
+  context.globalAlpha = 1;
+  context.beginPath();
+  context.arc(x, y, 9, 0, Math.PI * 2);
+  context.fill();
+  context.lineWidth = 3;
+  context.strokeStyle = palette.ink;
+  context.stroke();
+  context.restore();
+}
+
 /** 맨 앞의 차는 노선 이름을 달고 타는 곳까지 선을 긋는다. 나머지는 점으로 그린다. */
 export function drawFleet(
   context: CanvasRenderingContext2D,

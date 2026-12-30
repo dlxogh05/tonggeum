@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { findDepartures } from "../src/engine/departures.ts";
 import { trainsAround } from "../src/engine/trains.ts";
 import { toDeltas, type Line } from "../src/network/format.ts";
 import { buildNetwork } from "../src/network/network.ts";
@@ -13,6 +14,7 @@ const networkOf = (trains: { number: number; stops: number[]; minutes: number[] 
     {
       collectedOn: {},
       stationLines: around.map(() => LINE.name),
+      depths: [],
       names: around.map((_, i) => `${i}역`),
       district: [],
       districts: [],
@@ -63,4 +65,13 @@ describe("타는 곳에 오는 열차를 시각표에서 뽑으면", () => {
     ]);
     expect(trainsAround(network, LINE, 1, 3, at(12)).map(({ number, isLast }) => [number, isLast])).toEqual([[3, false]]);
   });
+});
+
+it("정류장 시간표에는 내릴 곳까지 가는 차만 이른 것부터 있다", () => {
+  const network = networkOf([
+    { number: 9003, stops: [0, 1, 2, 3], minutes: [20, 22, 24, 26] },
+    { number: 9001, stops: [0, 1, 2, 3], minutes: [0, 2, 4, 6] },
+    { number: 9005, stops: [0, 1], minutes: [30, 32] }
+  ]);
+  expect(findDepartures(network, LINE, 1, 3)).toEqual({ times: [at(2), at(22)], every: null });
 });

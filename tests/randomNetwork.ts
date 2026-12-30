@@ -26,6 +26,7 @@ export function createRandomFiles(random: Random, [fewest, most] = [3, 9]): [Sto
   const stops: StopsFile = {
     collectedOn: {},
     stationLines: Array.from({ length: random.integer(0, 6) }, () => "1호선"),
+    depths: [],
     district: [],
     districts: [],
     names: Array.from({ length: count }, (_, i) => `정류장 ${i}`),

@@ -6,7 +6,7 @@ import { findNight, lastFrom, withoutOvernight } from "../src/engine/night.ts";
 import { dayTypes, type PlacesFile, type StopsFile, type TimetableFile } from "../src/network/format.ts";
 import { LIVE_NAMES } from "../src/live/stations.ts";
 import { distance, toPlane } from "../src/network/geo.ts";
-import { buildNetwork, pointOf } from "../src/network/network.ts";
+import { accessSeconds, buildNetwork, pointOf, type Stops } from "../src/network/network.ts";
 import { hours } from "../src/plan/clock.ts";
 
 const read = <T>(name: string) => JSON.parse(readFileSync(`src/data/${name}.json`, "utf8")) as T;
@@ -28,6 +28,18 @@ it("실시간 정보에 다른 이름으로 올라 있는 역이 모두 자료�
   const { stationLines, names } = stopsFile;
   const known = new Set(stationLines.flatMap((line, i) => [names[i], `${line} ${names[i]}`]));
   expect(Object.keys(LIVE_NAMES).filter((name) => !known.has(`${name}역`))).toEqual([]);
+});
+
+it("서울 지하철역은 승강장이 깊을수록 오래 걸어 내려간다", () => {
+  const { stationLines, names, depths } = stopsFile;
+  expect(depths.filter((depth) => depth !== null).length).toBeGreaterThan(280);
+  const stops = { stationLines, depths } as unknown as Stops;
+  const accessOf = (line: string, name: string) =>
+    accessSeconds(stops, stationLines.findIndex((each, i) => each === line && names[i] === name));
+  // 산성역은 가장 깊은 역, 충무로역은 보통, 모란역(수인분당선)은 깊이를 모르는 역이다.
+  expect(accessOf("8호선", "산성역")).toBeGreaterThan(4 * 60);
+  expect(accessOf("4호선", "충무로역")).toBeLessThan(3 * 60);
+  expect(accessOf("수인분당선", "모란역")).toBe(120);
 });
 
 it("버스가 서지 않고 지나가는 다리나 나들목은 정류장으로 나오지 않는다", () => {

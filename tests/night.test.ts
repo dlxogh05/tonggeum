@@ -27,6 +27,7 @@ describe("막차와 심야버스", () => {
       {
         collectedOn: {},
         stationLines: [],
+        depths: [],
         district: [],
         districts: [],
         names: ["술집", "집"],

@@ -166,12 +166,11 @@ function isWorthRunning(dash: Option, latest: Option | null, now: number | null)
 }
 
 /** 막차를 놓친 뒤에 할 수 있는 것. 먼저 나서는 것부터 */
-function listWaits({ shortcut, next, first }: Fallback, overnight: Journey | null, missedAt: number): Option[] {
+function listWaits({ next, first }: Fallback, overnight: Journey | null, missedAt: number): Option[] {
   const canWait = overnight !== null && overnight.leave >= missedAt;
   // 남은 차가 심야버스 막차뿐이면 같은 길을 두 번 보일 까닭이 없다.
   const isOnlyOvernight = canWait && next !== null && !isWorthwhile(overnight.leave, next.leave);
   return compact([
-    shortcut && { kind: "shortcut", journey: shortcut, metersLeft: shortcut.meters },
     toOption("next", isOnlyOvernight ? null : next),
     toOption("overnight", canWait ? overnight : null),
     toOption("first", first)

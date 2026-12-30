@@ -1,6 +1,8 @@
+import type { Departures } from "../engine/departures.ts";
 import type { Journey, Seen } from "../engine/journey.ts";
 import type { Meeting } from "../engine/meeting.ts";
 import type { StopCurfews } from "../engine/night.ts";
+import type { Line } from "../network/format.ts";
 import type { Point } from "../network/geo.ts";
 import type { ServiceDay } from "../plan/clock.ts";
 
@@ -20,6 +22,8 @@ export interface Tasks {
   findSighted(question: { trip: Trip; sightings: Map<number, Sighting> }): Map<number, Journey | null>;
   /** 막차를 놓치고 missedAt부터 할 수 있는 것. 급할 때라 걷기 한도는 따지지 않는다. */
   findFallback(question: { trip: Trip; tomorrow: ServiceDay; missedAt: number }): Fallback;
+  /** 정류장 from에서 to까지 가는 이 노선의 그날 시각표 */
+  findDepartures(question: { day: ServiceDay; line: Line; from: number; to: number }): Departures;
 }
 
 export interface Question {
@@ -55,8 +59,6 @@ export interface Ways {
 }
 
 export interface Fallback {
-  /** 남은 차로 집에 가장 가까이 가는 길. meters는 내린 곳에서 집까지 남은 거리다. */
-  shortcut: (Journey & { meters: number }) | null;
   /** 오늘 밤에 남은 차로 집에 가장 일찍 닿는 길. 첫차보다 늦게 닿으면 null */
   next: Journey | null;
   /** 다음 날 시각표의 첫차 길 */

@@ -73,6 +73,16 @@ export function formatSeconds(seconds: number): string {
   return [minutes > 0 && `${minutes}분`, `${Math.floor(seconds % 60)}초`].filter(Boolean).join(" ");
 }
 
+/** 초를 줄곧 세는 자리에 "4:32", "1:04:32"로 적는다. */
+export function formatClock(seconds: number): string {
+  const [hour, minute, second] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, Math.floor(seconds % 60)];
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return hour > 0 ? `${hour}:${pad(minute)}:${pad(second)}` : `${minute}:${pad(second)}`;
+}
+
+/** 1km에 400초를 6'40"로 적는다. */
+export const formatPace = (pace: number) => `${Math.floor(pace / 60)}'${String(Math.floor(pace % 60)).padStart(2, "0")}"`;
+
 /** "1시간 5분", "12분" */
 export function formatDuration(seconds: number): string {
   const minutes = Math.max(Math.floor(seconds / 60), 0);

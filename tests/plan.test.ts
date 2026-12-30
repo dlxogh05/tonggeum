@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { distance, formatMeters, toPlane } from "../src/network/geo.ts";
-import { formatDuration, formatSeconds, formatTime, hours, tonightAt } from "../src/plan/clock.ts";
+import type { Journey } from "../src/engine/journey.ts";
+import { formatClock, formatDuration, formatPace, formatSeconds, formatTime, hours, tonightAt } from "../src/plan/clock.ts";
+import { describeEasy, describeHard, describeWait } from "../src/plan/compare.ts";
 import { readLink, writeLink } from "../src/plan/link.ts";
 import { invitationTo, partingOf } from "../src/plan/parting.ts";
 import { EMPTY_PLAN, type Home, type Plan } from "../src/plan/plan.ts";
@@ -74,6 +76,37 @@ describe("시각 적기", () => {
     expect(formatMeters(847)).toBe("850m");
     expect(formatMeters(996)).toBe("1.0km");
     expect(formatMeters(5230)).toBe("5.2km");
+  });
+});
+
+it("뛰면서 볼 시계와 페이스를 적는다", () => {
+  expect([272, 59.4, 3725].map(formatClock)).toEqual(["4:32", "0:59", "1:02:05"]);
+  expect(formatPace(400)).toBe(`6'40"`);
+});
+
+describe("두 길을 견주는 말", () => {
+  /** 23시에서 leave분 뒤에 나서서 walk분 걷고 names의 차를 차례로 타는 길 */
+  const journeyOf = (leave: number, arrive: number, walk: number, ...names: string[]) => {
+    const at = (minute: number) => hours(23) + minute * 60;
+    const rides = names.map((name, i) => ({ mode: "ride", line: { name }, stops: [i, i + 1], depart: at(60) }));
+    return { leave: at(leave), arrive: at(arrive), legs: [{ mode: "walk", seconds: walk * 60 }, ...rides] } as unknown as Journey;
+  };
+
+  it("편한 길은 무엇이 덜 드는지, 힘든 길은 무엇이 더 드는지 적는다", () => {
+    const [easy, hard] = [journeyOf(0, 90, 8, "2호선"), journeyOf(20, 110, 21, "9000", "N37")];
+    expect(describeEasy(easy, hard)).toBe("힘든 길보다 20분 먼저 나서는 대신 13분 덜 걷고 1번 덜 갈아타요.");
+    expect(describeHard(hard, easy)).toBe("편한 길보다 20분 더 있는 대신 13분 더 걷고 1번 더 갈아타요.");
+  });
+
+  it("같은 차를 타면 같은 차라고 적는다", () => {
+    const [easy, hard] = [journeyOf(48, 105, 21, "9000"), journeyOf(51, 105, 21, "9000")];
+    expect(describeEasy(easy, hard)).toContain("같은 차를 3분 일찍");
+    expect(describeHard(hard, easy)).toContain("같은 차예요");
+  });
+
+  it("남은 차와 첫차는 나서는 때와 닿는 때로 견준다", () => {
+    const [night, first] = [journeyOf(231, 399, 15, "N37"), journeyOf(290, 423, 5, "신분당선")];
+    expect(describeWait(night, first, "첫차")).toBe("첫차보다 59분 먼저 나서서 24분 일찍 닿아요.");
   });
 });
 

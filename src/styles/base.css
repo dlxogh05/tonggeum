@@ -92,6 +92,27 @@ button {
   }
 }
 
+.quiet-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  padding: 0 1rem 0 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 1.375rem;
+  background: none;
+  color: var(--ink);
+
+  &:hover {
+    border-color: var(--ink-dim);
+  }
+
+  & .icon {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+}
+
 .text-button {
   min-height: 2.75rem;
   padding: 0;

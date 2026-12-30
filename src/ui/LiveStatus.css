@@ -1,12 +1,13 @@
 /* 노선 색 점이 앞에 붙은 한 줄. 색은 JourneySteps가 정해 준다. */
 .live-status {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
-  gap: 0.5rem;
-  width: fit-content;
+  gap: 0.375rem 0.5rem;
+  width: 100%;
   min-height: 2.75rem;
   margin-block: 0.125rem;
-  padding: 0.25rem 0.625rem 0.25rem 0.75rem;
+  padding: 0.5rem 0.625rem 0.5rem 0.75rem;
   border: 0;
   border-radius: var(--radius);
   background: var(--surface-raised);
@@ -38,6 +39,70 @@
     width: 1.125rem;
     height: 1.125rem;
     color: var(--ink-dim);
+  }
+}
+
+/* 정류장 여섯 개를 가로로 펴고 차를 얹는다. 오른쪽 끝이 타는 곳이다. */
+.live-status .track {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.25rem 0.375rem 0;
+
+  & .rail {
+    position: relative;
+    height: 0.75rem;
+    background: linear-gradient(var(--line-color), var(--line-color)) center / 100% 3px no-repeat;
+
+    &[data-far] {
+      mask: linear-gradient(90deg, transparent, #000 15%);
+    }
+  }
+
+  & i,
+  & b {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--at) * 100%);
+    border-radius: 50%;
+    translate: -50% -50%;
+  }
+
+  & i {
+    width: 7px;
+    height: 7px;
+    border: 2px solid var(--line-color);
+    background: var(--surface-raised);
+
+    &:last-of-type {
+      width: 13px;
+      height: 13px;
+      border-color: var(--ink);
+    }
+  }
+
+  & b {
+    width: 1.125rem;
+    height: 0.75rem;
+    border: 2px solid var(--surface-raised);
+    border-radius: 0.3rem;
+    background: var(--ink-dim);
+    transition: left 1.2s var(--ease);
+
+    &[data-shown] {
+      width: 1.5rem;
+      height: 1rem;
+      background: var(--line-color);
+      box-shadow: 0 0 0 1.5px var(--ink);
+    }
+  }
+
+  & .ends {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    color: var(--ink-dim);
+    font-size: 0.8125rem;
   }
 }
 

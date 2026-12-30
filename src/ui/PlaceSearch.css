@@ -81,6 +81,10 @@
     gap: 0.25rem;
   }
 
+  & .quiet-button {
+    justify-self: start;
+  }
+
   & .district,
   & [role="status"] {
     color: var(--ink-soft);

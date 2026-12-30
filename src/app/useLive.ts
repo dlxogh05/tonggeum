@@ -10,17 +10,25 @@ const SOON = 40 * 60;
 /** 나설 때까지 이만큼도 안 남았으면 자주 묻는다. */
 const URGENT = 10 * 60;
 
+interface Watch {
+  stops: Stops | null;
+  now: number | null;
+  watched: Option["kind"];
+  /** 탈 시각이 이만큼 안이면 묻는다. */
+  within?: number;
+}
+
 /**
  * 길마다, 처음 탈 차가 지금 어디쯤 있는지. 모르면 null
  * 공공데이터는 하루에 물을 수 있는 횟수가 정해져 있어서, 펼쳐 둔 길(watched)이 급할 때만 자주 묻는다.
  */
 export function useLive(
   options: readonly (Option | null)[],
-  { stops, now, watched }: { stops: Stops | null; now: number | null; watched: Option["kind"] }
+  { stops, now, watched, within = SOON }: Watch
 ): (Live | null)[] {
   const queryOf = (option: Option | null) => {
     const ride = option && firstRide(option.journey);
-    if (!ride || !stops || now === null || Math.abs(ride.depart - now) >= SOON) return null;
+    if (!ride || !stops || now === null || Math.abs(ride.depart - now) >= within) return null;
     // 지나간 때에 나서 보는 길에는 지금 오는 차를 댈 수 없다.
     const isPast = option.kind === "now" && option.journey.leave <= now - 60;
     return isPast ? null : liveQuery(ride, stops);

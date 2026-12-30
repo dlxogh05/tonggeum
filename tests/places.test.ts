@@ -23,6 +23,7 @@ const scaled = (degrees: number[]) => toDeltas(degrees.map((value) => Math.round
 const stops = readStops({
   collectedOn: {},
   stationLines: STATIONS.map(({ line }) => line),
+  depths: [],
   names: all.map(({ name }) => name),
   district: all.map(() => -1),
   districts: [],

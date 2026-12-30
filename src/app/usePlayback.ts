@@ -5,7 +5,8 @@ const SPEED = 22 * 60;
 
 export interface Playback {
   isPlaying: boolean;
-  play(from: number, to: number): void;
+  /** speed는 1초에 흘러가는 시간(초) */
+  play(from: number, to: number, speed?: number): void;
   stop(): void;
 }
 
@@ -20,12 +21,12 @@ export function usePlayback(onChange: (time: number) => void): Playback {
   }, []);
 
   const play = useCallback(
-    (from: number, to: number) => {
+    (from: number, to: number, speed = SPEED) => {
       cancelAnimationFrame(frame.current);
       setIsPlaying(true);
       const startedAt = performance.now();
       const step = (now: number) => {
-        const time = Math.min(from + ((now - startedAt) / 1000) * SPEED, to);
+        const time = Math.min(from + ((now - startedAt) / 1000) * speed, to);
         onChange(time);
         if (time < to) frame.current = requestAnimationFrame(step);
         else setIsPlaying(false);

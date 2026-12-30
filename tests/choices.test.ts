@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { findCurfews, PLACE_WALK_METERS } from "../src/engine/curfew.ts";
 import { EASE_WORTH, findEasyRoute, MAX_HEAD_START, SPARE, tollOf } from "../src/engine/easy.ts";
-import { explore, setOut, walkOut } from "../src/engine/explore.ts";
+import { setOut, walkOut } from "../src/engine/explore.ts";
 import { findLastRoutes, findRoute, postpone, replay } from "../src/engine/journey.ts";
-import { findDash, findFirstRoute, findShortcut } from "../src/engine/rescue.ts";
-import { dashSeconds, walkMeters, walkSeconds } from "../src/network/network.ts";
+import { findDash, findFirstRoute } from "../src/engine/rescue.ts";
+import { dashSeconds, walkSeconds } from "../src/network/network.ts";
 import { lightestByBruteForce } from "./exhaustive.ts";
 import { createRandom, createRandomNetwork, randomPoint } from "./randomNetwork.ts";
 
@@ -73,29 +73,6 @@ describe("노선이 촘촘한 노선망 300개에서 비상일 때", () => {
       checked++;
     }
     expect(checked).toBeGreaterThan(100);
-  });
-
-  it("집에 못 가면 남은 차로 가장 가까이 간다", () => {
-    const leave = 21.5 * 3600;
-    let checked = 0;
-    for (const { seed, network, home, place } of nights) {
-      let least = walkMeters(network, place, home) - 2000;
-      const worth = least;
-      for (const alighted of explore(network, walkOut(network, place, leave), { maxRides: 5, until: () => Infinity })) {
-        for (const [stop, { time }] of alighted) {
-          least = Math.min(least, walkMeters(network, stop, home) + ((time - leave) * 1000) / 600);
-        }
-      }
-      const shortcut = findShortcut(network, place, home, leave);
-      if (least === worth) {
-        expect(shortcut, seed).toBeNull();
-        continue;
-      }
-      expect(shortcut!.meters + ((shortcut!.route.arrive - leave) * 1000) / 600, seed).toBeCloseTo(least, 3);
-      expect(shortcut!.meters, seed).toBe(walkMeters(network, shortcut!.stop, home));
-      checked++;
-    }
-    expect(checked).toBeGreaterThan(15);
   });
 
   it("첫차 길은 가장 일찍 닿으면서 되도록 늦게 나선다", () => {

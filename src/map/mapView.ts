@@ -7,7 +7,7 @@ import { between, fit, middleOf, pan, toPlace, toScreen, zoomAt, type Camera, ty
 import { listenGestures } from "./gestures.ts";
 import { isLit, Labels, type Label } from "./labels.ts";
 import { Lights } from "./lights.ts";
-import { drawFleet, drawHome, drawPlace, drawRoute, markerBox, type Fleet, type Route } from "./markers.ts";
+import { drawFleet, drawHome, drawMe, drawPlace, drawRoute, markerBox, type Fleet, type Route } from "./markers.ts";
 import { readPalette } from "./palette.ts";
 
 /** 지도에 보일 것 */
@@ -28,6 +28,8 @@ export interface Scene {
   routes: readonly Route[];
   /** 처음 탈 차가 지금 어디쯤 있는지 */
   fleet: Fleet | null;
+  /** 귀갓길을 미리 가 볼 때 내가 있을 곳 */
+  me: Point | null;
 }
 
 /** 불빛이 집에서 지도 끝까지 퍼지는 거리와 시간 */
@@ -135,6 +137,7 @@ export class MapView {
     if (isChanged("curfews", "traffic", "stops", "time")) this.redraw("lights");
     if (isChanged("labels", "homes", "hasMine", "place", "routes", "stops")) this.redraw("names");
     if (isChanged("fleet")) this.drive(scene.fleet);
+    if (isChanged("me")) this.redraw("fleet");
     if (isChanged("time") && scene.labels.some(({ until }) => isLit(until, scene.time) !== isLit(until, before?.time))) {
       this.redraw("names");
     }
@@ -269,6 +272,7 @@ export class MapView {
     if (stale.has("fleet")) {
       this.fleetContext.clearRect(0, 0, viewport.width, viewport.height);
       if (this.fleet) drawFleet(this.fleetContext, camera, viewport, palette, this.fleet);
+      if (scene.me) drawMe(this.fleetContext, toScreen(camera, viewport, scene.me), palette);
     }
   }
 

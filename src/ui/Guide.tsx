@@ -1,0 +1,393 @@
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useLive } from "../app/useLive.ts";
+import type { Journey, Ride } from "../engine/journey.ts";
+import { BRISK_WALK, chase, reachOf, RUNNING_PACE, type Chase } from "../guide/chase.ts";
+import { paceOf, speedNow, speedOverall, type Fix } from "../guide/pace.ts";
+import { stagesOf, stopsLeft, targetOf, type Stage, type Target } from "../guide/stages.ts";
+import { useAwake } from "../guide/useAwake.ts";
+import { useWhereabouts, type Whereabouts } from "../guide/useWhereabouts.ts";
+import { distance, formatMeters, toLatLon, type Point } from "../network/geo.ts";
+import { accessSeconds, pointOf, walkMeters, type Stops } from "../network/network.ts";
+import { shortNameOf } from "../places/gazetteer.ts";
+import { formatClock, formatDuration, formatPace, formatTime, hours } from "../plan/clock.ts";
+import type { Home } from "../plan/plan.ts";
+import "./Guide.css";
+import { Icon } from "./Icon.tsx";
+import { LineBadge } from "./LineBadge.tsx";
+import { lineColors } from "./lines.ts";
+import type { Option } from "./PlaceCard.tsx";
+import { useTonight } from "./useTonight.ts";
+
+interface Props {
+  journey: Journey;
+  place: Point;
+  home: Home;
+  stops: Stops;
+  /** 1km를 뛰는 데 걸리는 시간(초) */
+  pace: number;
+  /** 뛰는 동안 잰 페이스를 다음에도 쓰게 남긴다. */
+  onMeasure(pace: number): void;
+  /** 지금 있는 곳에서 길을 다시 찾는다. */
+  onRestart(place: Point): void;
+  onClose(): void;
+}
+
+/** 이만큼은 이어서 뛰어야 내 페이스로 친다. */
+const MEASURE_SECONDS = 45;
+
+/** 나서서 집에 닿을 때까지 한 단계씩. 뛰면서 흘끗 봐도 알게 크게 적는다. */
+export function Guide({ journey, place, home, stops, pace, onMeasure, onRestart, onClose }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [step, setStep] = useState(0);
+  const { time } = useTonight(500);
+  const whereabouts = useWhereabouts();
+  useAwake();
+  useEffect(() => dialog.current!.showModal(), []);
+
+  const { fixes } = whereabouts;
+  const fastest = useRef<number | null>(null);
+  useEffect(() => {
+    const last = fixes.at(-1);
+    if (!last || last.at - fixes[0].at < MEASURE_SECONDS) return;
+    const measured = paceOf(speedOverall(fixes, last.at));
+    if (measured && measured < RUNNING_PACE) fastest.current = Math.min(fastest.current ?? Infinity, Math.round(measured));
+  }, [fixes]);
+  const finish = (then: () => void) => {
+    if (fastest.current) onMeasure(fastest.current);
+    then();
+  };
+
+  const stages = useMemo(() => stagesOf(journey), [journey]);
+  const stage = stages[step];
+  const me = fixes.at(-1)?.place ?? null;
+  const next = () => (step < stages.length - 1 ? setStep(step + 1) : finish(onClose));
+  const shared = { stops, time, whereabouts, onNext: next };
+  return (
+    <dialog ref={dialog} className="guide" aria-label="길안내" onClose={() => finish(onClose)}>
+      <header>
+        <ol aria-label={`${stages.length}단계 가운데 ${step + 1}번째`}>
+          {stages.map((_, i) => (
+            <li key={i} data-done={i <= step || undefined} />
+          ))}
+        </ol>
+        <button type="button" className="icon-button" aria-label="길안내 끝내기" onClick={() => dialog.current!.close()}>
+          <Icon name="close" />
+        </button>
+      </header>
+      {stage.kind === "board" && (
+        <Boarding
+          key={step}
+          {...shared}
+          stage={stage}
+          pace={pace}
+          start={step === 0 ? place : null}
+          onRestart={me && (() => finish(() => onRestart(me)))}
+        />
+      )}
+      {stage.kind === "ride" && <Riding key={step} {...shared} ride={stage.ride} me={me} />}
+      {stage.kind === "home" && <Homeward {...shared} home={home} seconds={stage.seconds} me={me} />}
+      {step > 0 && (
+        <button type="button" className="text-button" onClick={() => setStep(step - 1)}>
+          앞 단계로
+        </button>
+      )}
+    </dialog>
+  );
+}
+
+interface StageProps {
+  stops: Stops;
+  time: number;
+  whereabouts: Whereabouts;
+  onNext(): void;
+}
+
+interface BoardingProps extends StageProps {
+  stage: Extract<Stage, { kind: "board" }>;
+  pace: number;
+  /** 처음 나서는 단계면 나서기로 한 곳 */
+  start: Point | null;
+  onRestart: (() => void) | null;
+}
+
+/** 나서기로 한 곳보다 이만큼 넘게 멀리 있으면 다른 데서 켠 것이다. */
+const ELSEWHERE = 1500;
+/** 역까지 이만큼 남기고 위치가 끊기면 땅속으로 들어간 것으로 본다. */
+const STATION_REACH = 250;
+const SILENT = 10;
+
+/** 차를 잡으러 가는 단계 */
+function Boarding({ stage, stops, time, whereabouts, pace, start, onNext, onRestart }: BoardingProps) {
+  const { ride, onward } = stage;
+  const [stop] = ride.stops;
+  const { fixes, problem } = whereabouts;
+  const last = fixes.at(-1);
+  const name = shortNameOf(stops.names[stop]);
+  const isTrain = ride.line.kind === "지하철";
+  const overall = speedOverall(fixes, time);
+  const options = useMemo<Option[]>(() => [{ kind: "last", journey: onward }], [onward]);
+  const [live] = useLive(options, { stops, now: time, watched: "last", within: isTrain ? hours(1) : Infinity });
+
+  const { meters, access, isUnder } = leftTo(stops, stop, last, overall, time);
+  const situation = { now: time, meters: meters ?? 0, access, speed: overall, pace };
+  const reach = reachOf(situation);
+  const [target, following] = targetOf(ride, live, last ? reach : { steady: time, running: time });
+  const isGone = live?.isGone && !target?.seen;
+  const arrival = isGone ? null : (target?.arrival ?? null);
+  const state = last && arrival !== null ? chase(situation, arrival) : null;
+  const isMissed = isGone || state?.verdict === "missed";
+  const isElsewhere = start !== null && last !== undefined && distance(last.place, start) > ELSEWHERE;
+
+  return (
+    <section
+      className="stage"
+      data-verdict={isElsewhere ? undefined : isGone ? "missed" : state?.verdict}
+      style={{ "--line-color": lineColors(ride.line).background } as CSSProperties}
+    >
+      <h2>
+        <LineBadge line={ride.line} /> {name}
+        <small>{shortNameOf(stops.names[ride.towards])} 방면</small>
+      </h2>
+
+      <Until arrival={arrival} time={time} label={`${isTrain ? "열차" : "버스"}가 오기까지`} isGone={isGone} every={ride.wait}>
+        {!isGone && <Basis target={target} ride={ride} />}
+      </Until>
+
+      {isElsewhere ? (
+        <p className="advice">나서기로 한 곳에서 {formatMeters(distance(last.place, start!))} 떨어져 있어요.</p>
+      ) : (
+        <>
+          {state && <Race me={reach.steady - time} vehicle={arrival! - time} isTrain={isTrain} />}
+          <p className="advice" role="status">
+            {isGone ? <strong>막차가 지나간 뒤예요</strong> : state ? adviseOn(state, pace) : describeWaiting(problem, last, ride, onward.leave)}
+          </p>
+          {state && (state.verdict === "run" || isMissed) && !target!.isLast && (
+            <p className="following">{describeNext(following && following.arrival - time, ride)}</p>
+          )}
+        </>
+      )}
+
+      {last && !isElsewhere && (
+        <dl>
+          <div>
+            <dt>지금 페이스</dt>
+            <dd>{isUnder ? "땅속" : describePace(speedNow(fixes, time))}</dd>
+          </div>
+          <div>
+            <dt>이만큼이면 타요</dt>
+            <dd>{state && !isMissed ? describeNeeded(state.needed) : "–"}</dd>
+          </div>
+          <div>
+            <dt>{isTrain ? "역까지" : "정류장까지"}</dt>
+            <dd>{formatMeters(meters!)}</dd>
+          </div>
+          {isTrain && (
+            <div>
+              <dt>승강장까지{describeDepth(stops.depths[stop])}</dt>
+              <dd>{formatClock(access)}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+
+      <footer>
+        {(isElsewhere || isMissed) && onRestart ? (
+          <>
+            <button type="button" className="pill-button" onClick={onRestart}>
+              지금 있는 곳에서 다시 찾기
+            </button>
+            <button type="button" className="quiet-button" onClick={onNext}>
+              탔어요
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="pill-button" onClick={onNext}>
+              탔어요
+            </button>
+            {last && <MapLink from={last.place} to={pointOf(stops, stop)} name={name} />}
+          </>
+        )}
+      </footer>
+    </section>
+  );
+}
+
+/** 타는 곳까지 남은 거리와, 땅에서 승강장까지 남은 시간. 땅속에서 위치가 끊기면 가던 대로 가고 있다고 본다. */
+function leftTo(stops: Stops, stop: number, last: Fix | undefined, speed: number | null, time: number) {
+  const access = accessSeconds(stops, stop);
+  if (!last) return { meters: null, access, isUnder: false };
+  const meters = walkMeters(stops, last.place, stop);
+  const silent = time - last.at;
+  if (access === 0 || meters > STATION_REACH || silent < SILENT) return { meters, access, isUnder: false };
+  const going = Math.max(speed ?? 1, 1);
+  const walked = Math.min(silent * going, meters);
+  return { meters: meters - walked, access: Math.max(access - (silent - walked / going), 0), isUnder: true };
+}
+
+function adviseOn({ verdict, spare, needed }: Chase, pace: number): ReactNode {
+  if (verdict === "easy") return <>지금처럼 가면 <strong>{formatDuration(spare)}</strong> 남아요</>;
+  if (verdict === "hurry") return spare >= 0 ? <>빠듯해요. 멈추지 말고 가요</> : <strong>빨리 걸어야 타요</strong>;
+  if (verdict === "run" && spare >= 0) return <strong>이대로 뛰면 타요</strong>;
+  if (verdict === "run") return <strong>{needed < pace ? "힘껏 뛰어야 타요" : "뛰면 타요"}</strong>;
+  return <strong>뛰어도 이 차는 놓쳐요</strong>;
+}
+
+function describeWaiting(problem: Whereabouts["problem"], last: Fix | undefined, { wait }: Ride, leave: number): string {
+  if (problem === "denied") return "브라우저에서 위치를 허용하면 페이스와 남은 거리를 재요.";
+  if (problem === "unavailable") return "위치가 잡히지 않아요. 하늘이 보이는 곳에서 다시 잡혀요.";
+  if (!last) return `위치를 찾는 중이에요. ${formatTime(leave)}에는 나서야 해요.`;
+  return `타는 곳에 닿으면 길어도 ${formatDuration(wait!)} 안에 와요.`;
+}
+
+/** 놓쳐도 되는지. 배차간격만 아는 차는 간격을 끝까지 기다린 것으로 센다. */
+function describeNext(left: number | null, { wait }: Ride): string | null {
+  if (left !== null) return `놓쳐도 ${formatClock(left)} 뒤에 다음 차가 와요.`;
+  return wait ? `놓쳐도 길면 ${formatDuration(wait)} 안에 다음 차가 와요.` : null;
+}
+
+const describePace = (speed: number | null) => (speed === null ? "재는 중" : speed === 0 ? "멈춤" : formatPace(paceOf(speed)!));
+const describeNeeded = (needed: number) => (needed > BRISK_WALK * 2 ? "천천히" : formatPace(needed));
+const describeDepth = (depth: number | null) =>
+  depth === null ? "" : depth < 0 ? " (고가)" : ` (지하 ${Math.round(depth)}m)`;
+
+interface UntilProps {
+  arrival: number | null;
+  time: number;
+  label: string;
+  isGone?: boolean;
+  every?: number;
+  children: ReactNode;
+}
+
+/** 차가 올 때까지 남은 시간. 화면에서 가장 크다. */
+function Until({ arrival, time, label, isGone, every, children }: UntilProps) {
+  const left = arrival === null ? null : arrival - time;
+  return (
+    <div className="until">
+      <p>{label}</p>
+      <p className="clock" role="timer">
+        {isGone ? "끝" : left === null ? `${formatDuration(every ?? 0)}마다` : left > 0 ? formatClock(left) : left > -30 ? "지금" : "지나감"}
+      </p>
+      {children}
+    </div>
+  );
+}
+
+/** 그 시각을 어떻게 아는지 */
+function Basis({ target, ride }: { target: Target | null; ride: Ride }) {
+  if (!target) return <p className="basis">배차간격만 알려진 노선이에요</p>;
+  const { arrival, seen, isLast } = target;
+  const unit = ride.line.kind === "지하철" ? "역" : "정류장";
+  return (
+    <p className="basis">
+      {seen ? (
+        <>
+          <b>실시간</b> {seen.ahead.length === 0 ? "들어오는 중" : `${seen.ahead.length}${unit} 전`}
+        </>
+      ) : (
+        <>
+          {ride.slack > 0 ? "이르면" : "시각표"} {formatTime(arrival)}
+        </>
+      )}
+      {isLast && <em>막차</em>}
+    </p>
+  );
+}
+
+/** 나와 차가 닿기까지 남은 시간(초). 막대가 짧은 쪽이 먼저 닿는다. */
+function Race({ me, vehicle, isTrain }: { me: number; vehicle: number; isTrain: boolean }) {
+  const lanes = [
+    { name: "나", left: Math.max(me, 0) },
+    { name: isTrain ? "열차" : "버스", left: Math.max(vehicle, 0) }
+  ];
+  const longest = Math.max(...lanes.map(({ left }) => left), 1);
+  return (
+    <ul className="race" aria-label="닿기까지">
+      {lanes.map(({ name, left }) => (
+        <li key={name} style={{ "--share": left / longest } as CSSProperties}>
+          <span>{name}</span>
+          <i />
+          <span>{formatClock(left)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 타고 가는 단계 */
+function Riding({ ride, me, stops, time, onNext }: StageProps & { ride: Ride; me: Point | null }) {
+  const left = me && stopsLeft(ride, stops, me);
+  const unit = ride.line.kind === "지하철" ? "역" : "정류장";
+  return (
+    <section className="stage" style={{ "--line-color": lineColors(ride.line).background } as CSSProperties}>
+      <h2>
+        <LineBadge line={ride.line} /> {shortNameOf(stops.names[ride.stops.at(-1)!])}
+        <small>에서 내려요</small>
+      </h2>
+      <Until arrival={ride.arrive} time={time} label="내리기까지">
+        <p className="basis">
+          {formatTime(ride.arrive)}
+          {ride.estimated && "쯤"} 도착 예정
+        </p>
+      </Until>
+      <p className="advice" role="status">
+        {left === null ? `모두 ${ride.stops.length - 1}${unit}이에요` : left <= 1 ? <strong>이번에 내려요</strong> : `${left}${unit} 남았어요`}
+      </p>
+      <footer>
+        <button type="button" className="pill-button" onClick={onNext}>
+          내렸어요
+        </button>
+      </footer>
+    </section>
+  );
+}
+
+/** 내려서 걸을 만한 거리 */
+const NEAR_HOME = 4000;
+
+/** 내려서 집까지 걷는 단계 */
+function Homeward({ home, seconds, me, stops, time, whereabouts, onNext }: StageProps & { home: Home; seconds: number; me: Point | null }) {
+  const away = me && walkMeters(stops, me, home.place);
+  // 아직 차에서 내리지 않았거나 위치가 옛것이면 찾아 둔 길의 시간을 쓴다.
+  const meters = away !== null && away <= NEAR_HOME ? away : null;
+  const speed = speedOverall(whereabouts.fixes, time);
+  const left = meters === null ? seconds : meters / Math.max(speed ?? 1.2, 0.6);
+  return (
+    <section className="stage" data-verdict="easy">
+      <h2>
+        <Icon name="house" /> {home.name}
+      </h2>
+      <div className="until">
+        <p>집까지</p>
+        <p className="clock">{formatDuration(Math.max(left, 60))}</p>
+        <p className="basis">{formatTime(time + left)}쯤 도착해요</p>
+      </div>
+      {meters !== null && <p className="advice">{formatMeters(meters)} 남았어요</p>}
+      <footer>
+        <button type="button" className="pill-button" onClick={onNext}>
+          집에 왔어요
+        </button>
+        {me && meters !== null && <MapLink from={me} to={home.place} name={home.name} />}
+      </footer>
+    </section>
+  );
+}
+
+/** 골목길은 카카오맵이 안다. */
+function MapLink({ from, to, name }: { from: Point; to: Point; name: string }) {
+  const at = (label: string, place: Point) => {
+    const { lat, lon } = toLatLon(place);
+    return `${encodeURIComponent(label)},${lat.toFixed(5)},${lon.toFixed(5)}`;
+  };
+  return (
+    <a
+      className="quiet-button"
+      href={`https://map.kakao.com/link/by/walk/${at("지금 있는 곳", from)}/${at(name, to)}`}
+      target="_blank"
+      rel="noreferrer"
+    >
+      골목길 보기
+    </a>
+  );
+}

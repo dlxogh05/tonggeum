@@ -58,6 +58,12 @@ export function departure(patterns: Patterns, pattern: number, trip: number, pos
   return trip + patterns.boardAfter[patterns.start[pattern] + position];
 }
 
+/** 이르게 올 것을 셈하지 않고, 공개됐거나 어림한 그대로 position을 떠나는 시각 */
+export function expectedDeparture(patterns: Patterns, pattern: number, trip: number, position: number): number {
+  if (hasTimetable(patterns, pattern)) return timetableTime(patterns, pattern, trip, position);
+  return trip + patterns.after[patterns.start[pattern] + position];
+}
+
 /** 이 차를 타려면 position에 나와 있어야 하는 시각 */
 export function readyTime(patterns: Patterns, pattern: number, trip: number, position: number): number {
   return departure(patterns, pattern, trip, position) - BOARDING_MARGIN;

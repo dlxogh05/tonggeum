@@ -16,7 +16,8 @@ import type { Schedule, Stop } from "./schedule.ts";
  */
 export function numberStops(
   schedule: Schedule,
-  districts: District[]
+  districts: District[],
+  depths: ReadonlyMap<string, number>
 ): { file: Omit<StopsFile, "collectedOn">; indexOf: Map<string, number> } {
   // 세 지역이 같은 정류소 번호를 쓴다. 먼저 읽은 쪽의 이름과 좌표를 남긴다.
   const known = new Map<string, Stop>();
@@ -33,6 +34,7 @@ export function numberStops(
     indexOf: new Map(ids.map((id, i) => [id, i])),
     file: {
       stationLines: stops.slice(0, stationIds.size).map((stop) => stop.line ?? ""),
+      depths: ids.slice(0, stationIds.size).map((id) => depths.get(id) ?? null),
       names: stops.map((stop) => stop.name),
       district: stops.map((stop) => districtOf(districts, stop)),
       districts: districts.map((district) => district.name),

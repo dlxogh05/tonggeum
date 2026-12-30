@@ -23,6 +23,8 @@ export interface Approaching {
   id: string;
   /** 지금 있는 곳 */
   place: Point;
+  /** 지금 있거나 막 지난 정류장 */
+  at: number;
   /** 여기부터 타는 곳까지 남은 정류장. 들어오는 중이면 비어 있다. */
   ahead: number[];
   /** 타는 곳에 닿는 시각(초). 아직 모르면 null */
@@ -59,6 +61,10 @@ const OPENING = 30 * 60;
 /** readyAt에 타는 곳에 닿으면 탈 수 있는지. 언제 올지 모르는 차는 못 탄다고 본다. */
 export const canCatch = ({ arrival }: Approaching, readyAt: number) => arrival !== null && arrival + DWELL >= readyAt;
 
+/** 이 차가 내가 탈 막차인지 */
+export const isLastOf = ({ depart }: Ride, { isLast, arrival }: Approaching) =>
+  isLast && arrival !== null && arrival > depart - FAR_EARLY;
+
 /** 언제 오는지 아는 차를 탔을 때 */
 export const boarded = ({ arrival, rideTime, towards }: Approaching): Seen => ({
   depart: arrival!,
@@ -77,8 +83,7 @@ export function look(
   const ride = legs.find((leg) => leg.mode === "ride")!;
   const walk = legs[0].mode === "walk" ? legs[0].seconds : 0;
   const vehicles = "buses" in answer ? placeBuses(ride, stops, answer, at) : placeTrains(ride, stops, answer, at);
-  const isMyLast = ({ isLast, arrival }: Approaching) =>
-    isLast && arrival !== null && arrival > ride.depart - FAR_EARLY;
+  const isMyLast = (vehicle: Approaching) => isLastOf(ride, vehicle);
 
   // 뒤에 오는 급행이 먼저 내려 주기도 한다.
   const [soonest] = vehicles
@@ -112,6 +117,7 @@ function placeBuses(ride: Ride, stops: Stops, { buses }: LiveBuses, at: number):
     .map(({ bus, position }) => ({
       id: bus.id,
       place: bus.lat && bus.lon ? toPlane({ lat: bus.lat, lon: bus.lon }) : pointOf(stops, approach[position].stop),
+      at: approach[position].stop,
       ahead: approach.slice(position + 1).map(({ stop }) => stop),
       arrival: bus.seconds === null ? null : at + bus.seconds,
       rideTime: arrive - depart - wait,
@@ -169,6 +175,7 @@ function placeTrains({ line, stops: route, trains: scheduled }: Ride, stops: Sto
       return {
         id: train.id,
         place: pointOf(stops, run.approach[position].stop),
+        at: run.approach[position].stop,
         ahead: run.approach.slice(position + 1).map(({ stop }) => stop),
         arrival,
         rideTime: run.arrive - due,

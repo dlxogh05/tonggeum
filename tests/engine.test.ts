@@ -111,6 +111,7 @@ describe("아무렇게나 만든 노선망 300개에서", () => {
 const stops = {
   collectedOn: {},
   stationLines: [],
+  depths: [],
   names: ["회사 앞", "집 앞"],
   district: [],
   districts: [],

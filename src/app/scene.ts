@@ -1,3 +1,4 @@
+import { pathsOf } from "../engine/along.ts";
 import { NEVER } from "../engine/curfew.ts";
 import type { Journey } from "../engine/journey.ts";
 import type { Meeting } from "../engine/meeting.ts";
@@ -48,9 +49,6 @@ export function toFleet(stops: Stops, { ride: { line, stops: [here] }, vehicles,
 
 /** 귀갓길을 지도에 그을 선으로 바꾼다. */
 export function toLegs(stops: Stops, from: Point, home: Point, { legs }: Journey): RouteLeg[] {
-  const rides = legs.map((leg) => (leg.mode === "ride" ? leg.stops.map((stop) => pointOf(stops, stop)) : null));
-  return legs.map((leg, i) => ({
-    mode: leg.mode,
-    path: rides[i] ?? [rides[i - 1]?.at(-1) ?? from, rides[i + 1]?.[0] ?? home]
-  }));
+  const paths = pathsOf(stops, from, home, legs);
+  return legs.map(({ mode }, i) => ({ mode, path: paths[i] }));
 }

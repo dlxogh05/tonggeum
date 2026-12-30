@@ -26,6 +26,8 @@ export interface Stops {
   count: number;
   /** 지하철역마다의 노선. 앞에서부터 이 길이만큼이 지하철역이고 나머지는 버스 정류장이다. */
   stationLines: string[];
+  /** 지하철역마다 승강장이 땅에서 몇 m 아래인지. 고가역은 음수고, 모르면 null */
+  depths: readonly (number | null)[];
   names: string[];
   /** 정류장이 있는 시·군·구 */
   districtOf(stop: number): string;
@@ -59,9 +61,13 @@ export interface Patterns {
   first: Int32Array;
   last: Int32Array;
   every: Int32Array;
+  /** 자료에 적힌 배차간격. every는 여기에 막차만큼 늦을 수 있는 것까지 셌다. */
+  interval: Int32Array;
   /** 막차와 첫차가 적힌 시각보다 늦게 닿을 수 있는 시간 */
   lag: Int32Array;
-  /** 첫 정류장부터 걸리는 시간. 어림인 노선이면 탈 때는 이르게, 내릴 때는 늦게 잡혀 있다. */
+  /** 첫 정류장부터 걸리는 시간. 공개됐거나 어림한 그대로다. */
+  after: Int32Array;
+  /** 위와 같지만 어림인 노선이면 탈 때는 이르게, 내릴 때는 늦게 잡혀 있다. */
   boardAfter: Int32Array;
   alightAfter: Int32Array;
   estimated: Uint8Array;
@@ -97,8 +103,14 @@ const BUS_LAG_SECONDS = 10 * 60;
 /** 직선 1m를 걷는 데 드는 시간. 시속 4.4km로 걷고, 길은 직선보다 35% 길다고 본다. */
 const WALK_SECONDS_PER_METER = 1.1;
 const DETOUR = 1.35;
-/** 지상에서 승강장까지 */
-const STATION_ACCESS_SECONDS = 120;
+/** 땅에서 승강장까지 1m 오르내리는 데 드는 시간. 에스컬레이터는 1초에 0.5m씩 비스듬히(30도) 움직인다. */
+const SECONDS_PER_DEPTH_METER = 4;
+/** 출구에서 개찰구를 지나 승강장까지, 오르내리는 것 말고 걷는 시간 */
+const CONCOURSE_SECONDS = 60;
+/** 깊이를 모르는 역은 이만큼으로 본다. 깊이를 아는 역 289곳의 가운데값은 17m다. */
+const USUAL_DEPTH = 15;
+/** 역 안에서 갈아탈 때 한쪽 승강장에 드는 시간. 공개된 환승 소요시간보다 넉넉하다(docs/data.md). */
+const TRANSFER_ACCESS_SECONDS = 120;
 /** 갈아타려고 걷는 가장 먼 직선거리 */
 const TRANSFER_METERS = 400;
 /** 이름이 같은 지하철역끼리는 이만큼까지 걷는다. 서울역 경의중앙선과 공항철도는 435m 떨어져 있다. */
@@ -142,7 +154,7 @@ export function stopsNear(network: Network, spot: Point, meters: number): number
   return network.grid.within(spot, meters).filter((stop) => walkSeconds(network, spot, stop) <= network.maxWalk);
 }
 
-export function readStops({ stationLines, names, district, districts, lat, lon }: StopsFile): Stops {
+export function readStops({ stationLines, depths, names, district, districts, lat, lon }: StopsFile): Stops {
   const x = new Float32Array(names.length);
   const y = new Float32Array(names.length);
   let north = 0;
@@ -157,6 +169,7 @@ export function readStops({ stationLines, names, district, districts, lat, lon }
   return {
     count: names.length,
     stationLines,
+    depths,
     names,
     districtOf: (stop) => districts[district[stop]] ?? "",
     x,
@@ -185,7 +198,9 @@ function readPatterns({ lines, timetables, frequencies }: TimetableFile): Patter
     first: new Int32Array(count),
     last: new Int32Array(count),
     every: new Int32Array(count),
+    interval: new Int32Array(count),
     lag: new Int32Array(count),
+    after: new Int32Array(visitCount),
     boardAfter: new Int32Array(visitCount),
     alightAfter: new Int32Array(visitCount),
     estimated: new Uint8Array(count)
@@ -217,11 +232,13 @@ function readPatterns({ lines, timetables, frequencies }: TimetableFile): Patter
     patterns.first[p] = first * 60;
     patterns.last[p] = last * 60;
     patterns.lag[p] = lines[line].kind === "지하철" ? 0 : BUS_LAG_SECONDS;
+    patterns.interval[p] = every * 60;
     // 자주 다니는 버스도 막차만큼은 늦을 수 있다.
     patterns.every[p] = every && Math.max(every * 60, patterns.lag[p]);
     patterns.estimated[p] = estimated ? 1 : 0;
     if (turn) patterns.turn[p] = turn;
     if (order) patterns.order.set(unpackOrder(order, minutes.length), patterns.start[p]);
+    fillFromDeltas(patterns.after, patterns.start[p], minutes, 60);
     fillFromDeltas(patterns.boardAfter, patterns.start[p], minutes, 60 * (estimated ? EARLIEST : 1));
     fillFromDeltas(patterns.alightAfter, patterns.start[p], minutes, 60 * (estimated ? LATEST : 1));
     if (estimated === "공개") capMargins(patterns, patterns.start[p], minutes);
@@ -260,7 +277,10 @@ function indexVisits({ count, start, stops }: Patterns, stopCount: number): Visi
 
 function findTransfers(stops: Stops): Walks {
   const { count, x, y, grid, names, stationLines } = stops;
-  const isSameStation = (a: number, b: number) => Math.max(a, b) < stationLines.length && names[a] === names[b];
+  const isBothStations = (a: number, b: number) => Math.max(a, b) < stationLines.length;
+  const isSameStation = (a: number, b: number) => isBothStations(a, b) && names[a] === names[b];
+  const accessBetween = (a: number, b: number) =>
+    isBothStations(a, b) ? TRANSFER_ACCESS_SECONDS * 2 : accessSeconds(stops, a) + accessSeconds(stops, b);
   const start = new Int32Array(count + 1);
   // 정류장마다 이웃이 열 곳쯤 된다. 모자라면 두 배로 늘린다.
   let to = new Int32Array(count * 10);
@@ -275,7 +295,7 @@ function findTransfers(stops: Stops): Walks {
         seconds = widen(seconds);
       }
       to[found] = neighbor;
-      seconds[found++] = strollSeconds(meters) + accessSeconds(stops, stop) + accessSeconds(stops, neighbor);
+      seconds[found++] = strollSeconds(meters) + accessBetween(stop, neighbor);
     });
     start[stop + 1] = found;
   }
@@ -312,6 +332,8 @@ export function pointOf({ x, y }: Stops, spot: number | Point): Point {
   return typeof spot === "number" ? { x: x[spot], y: y[spot] } : spot;
 }
 
-function accessSeconds({ stationLines }: Stops, spot: number | Point): number {
-  return typeof spot === "number" && spot < stationLines.length ? STATION_ACCESS_SECONDS : 0;
+/** 땅에서 승강장까지 걸리는 시간. 버스 정류장이나 지도의 한 점이면 0 */
+export function accessSeconds({ stationLines, depths }: Stops, spot: number | Point): number {
+  if (typeof spot !== "number" || spot >= stationLines.length) return 0;
+  return Math.round(CONCOURSE_SECONDS + Math.abs(depths[spot] ?? USUAL_DEPTH) * SECONDS_PER_DEPTH_METER);
 }

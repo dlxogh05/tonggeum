@@ -56,6 +56,8 @@ export interface StopsFile {
   collectedOn: Record<string, string>;
   /** 지하철역마다의 노선. 정류장은 지하철역이 앞에, 버스 정류장이 뒤에 놓인다. */
   stationLines: string[];
+  /** 지하철역마다 승강장이 땅에서 몇 m 아래인지. 고가역은 음수고, 모르면 null */
+  depths: (number | null)[];
   names: string[];
   /** 정류장마다 있는 시·군·구. districts에서의 순번이고, 모르면 -1 */
   district: number[];

@@ -15,6 +15,7 @@ import { buildPlaces } from "./build/places.ts";
 import { refresh } from "./build/refresh.ts";
 import type { Schedule } from "./build/schedule.ts";
 import { buildSeoulBus } from "./build/seoulBus.ts";
+import { readStationDepths } from "./build/stationDepths.ts";
 import { buildSeoulSubway, buildSubway } from "./build/subway.ts";
 import { readJson } from "./collect/http.ts";
 import { dataDir, rawDir, schedulesDir } from "./paths.ts";
@@ -45,7 +46,7 @@ const buses = {
   "인천 버스": await collectedSchedule("incheonBus", "routes.json", (dir) => buildIncheonBus(dir, incoming.lastTimes))
 };
 const schedule = merge([subway, ...Object.values(buses)]);
-const { file, indexOf } = numberStops(schedule, districts);
+const { file, indexOf } = numberStops(schedule, districts, await readStationDepths(raw("subway")));
 console.log(`정류장 ${indexOf.size.toLocaleString()}곳, 그중 지하철역 ${file.stationLines.length}곳`);
 
 const collectedOn = Object.fromEntries(

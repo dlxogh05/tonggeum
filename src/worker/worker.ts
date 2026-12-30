@@ -1,10 +1,11 @@
 import { loadData } from "../data/index.ts";
 import { isWorthwhile, NEVER } from "../engine/curfew.ts";
+import { findDepartures } from "../engine/departures.ts";
 import { findEasyRoute } from "../engine/easy.ts";
 import { delay, findLastRoutes, findRoute, retime, toJourney, type Route } from "../engine/journey.ts";
 import { rankMeetings } from "../engine/meeting.ts";
 import { findNight, lastFrom, leaveByStops, withoutOvernight, type Night } from "../engine/night.ts";
-import { findDash, findFirstRoute, findShortcut } from "../engine/rescue.ts";
+import { findDash, findFirstRoute } from "../engine/rescue.ts";
 import { toPlane } from "../network/geo.ts";
 import { buildNetwork, limitWalks, type Network } from "../network/network.ts";
 import { hours, type ServiceDay } from "../plan/clock.ts";
@@ -58,24 +59,15 @@ const tasks: { [T in TaskName]: (input: Input<T>) => Promise<Output<T>> } = {
     const next = show(tonight, findFirstRoute(tonight, place, home, missedAt));
     const morning = show(nextDay, findFirstRoute(nextDay, place, home, missedAt - DAY));
     const first = morning && delay(morning, DAY);
-    const soonest = Math.min(next?.arrive ?? Infinity, first?.arrive ?? Infinity);
-    const shortcut = findShortcut(tonight, place, home, missedAt);
-    return {
-      // 조금만 기다리면 집까지 가는 차가 있는데 중간에 내릴 까닭은 없다.
-      shortcut:
-        shortcut && shortcut.route.arrive + SHORTCUT_LEAD <= soonest
-          ? { ...toJourney(tonight, shortcut.route), meters: shortcut.meters }
-          : null,
-      // 첫차가 더 일찍 데려다주면 밤에 헤맬 까닭이 없다.
-      next: next && next.arrive <= soonest ? next : null,
-      first
-    };
+    // 첫차가 더 일찍 데려다주면 밤에 헤맬 까닭이 없다.
+    return { next: next && next.arrive <= (first?.arrive ?? Infinity) ? next : null, first };
+  },
+  async findDepartures({ day, line, from, to }) {
+    return findDepartures(await openNetwork(day), line, from, to);
   }
 };
 
 const DAY = hours(24);
-/** 다음 차로 집에 가는 것보다 이만큼은 일찍 닿아야 중간까지 갈 만하다. */
-const SHORTCUT_LEAD = hours(1);
 
 const show = (network: Network, route: Route | null | undefined) => (route ? toJourney(network, route) : null);
 

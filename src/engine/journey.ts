@@ -64,7 +64,7 @@ export interface Ride {
   slack: number;
   /** 차가 타는 곳에 오기까지 지나는 정류장. 맨 뒤가 타는 곳이다. */
   approach: Approach[];
-  /** 이 차 앞뒤로 다니는 같은 노선의 열차. 처음 타는 지하철에만 있다. */
+  /** 이 차 앞뒤로 다니는 같은 노선의 열차. 지하철에만 있다. */
   trains: Train[];
 }
 
@@ -240,14 +240,13 @@ export function delay({ leave, arrive, legs }: Journey, seconds: number): Journe
 }
 
 export function toJourney(network: Network, { leave, steps }: Route): Journey {
-  const first = steps.find((step) => step.mode === "board");
-  const legs = steps.map((step) => (step.mode === "walk" ? step : toRide(network, step, step === first)));
+  const legs = steps.map((step) => (step.mode === "walk" ? step : toRide(network, step)));
   // 막차가 늦는 것은 갈아탈 수 있는지 볼 때만 센다. 보여 주는 시각은 시각표 그대로다.
   const arrive = legs.reduce((time, leg) => (leg.mode === "walk" ? time + leg.seconds : leg.arrive), leave);
   return { leave, arrive, legs };
 }
 
-function toRide(network: Network, { pattern, trip, boardAt, alightAt }: Boarding, isFirst: boolean): Ride {
+function toRide(network: Network, { pattern, trip, boardAt, alightAt }: Boarding): Ride {
   const { patterns } = network;
   const line = network.lines[patterns.line[pattern]];
   const stops = patterns.stops.subarray(patterns.start[pattern], patterns.start[pattern + 1]);
@@ -269,7 +268,7 @@ function toRide(network: Network, { pattern, trip, boardAt, alightAt }: Boarding
     estimated: patterns.estimated[pattern] === 1,
     slack: knowsTime ? patterns.alightAfter[visit] - patterns.boardAfter[visit] : 0,
     approach: approachTo(network, pattern, boardAt),
-    trains: isFirst && line.kind === "지하철" ? trainsAround(network, line, stops[boardAt], stops[alightAt], depart) : []
+    trains: line.kind === "지하철" ? trainsAround(network, line, stops[boardAt], stops[alightAt], depart) : []
   };
 }
 

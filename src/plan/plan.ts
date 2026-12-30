@@ -19,9 +19,19 @@ export interface Plan {
   maxWalk: number | null;
   /** 급할 때 1km를 몇 초에 뛰는지 */
   pace: number;
+  /** 길안내를 하며 잰 페이스. 아직 뛴 적이 없으면 null */
+  measuredPace: number | null;
 }
 
-export const EMPTY_PLAN: Plan = { mine: null, friends: [], day: null, deadline: null, maxWalk: null, pace: 7.5 * 60 };
+export const EMPTY_PLAN: Plan = {
+  mine: null,
+  friends: [],
+  day: null,
+  deadline: null,
+  maxWalk: null,
+  pace: 7.5 * 60,
+  measuredPace: null
+};
 
 export const MAX_FRIENDS = 5;
 
