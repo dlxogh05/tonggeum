@@ -1,8 +1,9 @@
-import type { BasemapFile, DayType, PlacesFile, StopsFile, TimetableFile } from "../network/format.ts";
+import type { BasemapFile, CrossroadsFile, DayType, PlacesFile, StopsFile, TimetableFile } from "../network/format.ts";
 
-/** 이 폴더의 JSON 파일. pipeline/build.ts가 만든다. */
+/** 이 폴더의 JSON 파일. pipeline/build.ts가 만들고, crossroads만 pipeline/crossroads.ts가 만든다. */
 interface DataFiles extends Record<DayType, TimetableFile> {
   basemap: BasemapFile;
+  crossroads: CrossroadsFile;
   places: PlacesFile;
   stops: StopsFile;
 }

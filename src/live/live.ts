@@ -10,6 +10,20 @@ export interface LiveTrains {
   trains: LiveTrain[];
 }
 
+/** 서울 교차로의 보행 신호. 이름은 나란히 가는 차가 오는 쪽이다. nt는 북쪽에서 오는 차의 오른쪽, 곧 교차로 서쪽의 횡단보도다. */
+export interface LiveSignals {
+  signals: Partial<Record<SignalSide, LiveSignal>>;
+}
+
+export type SignalSide = "nt" | "ne" | "et" | "se" | "st" | "sw" | "wt" | "nw";
+
+export interface LiveSignal {
+  /** 초록불인지. 깜빡이는 동안도 초록불이다. */
+  isGreen: boolean;
+  /** 색이 바뀌기까지 남은 시간(초). 막 바뀌는 때면 0 */
+  seconds: number;
+}
+
 export interface LiveBus {
   /** 물을 때마다 같은 차량 번호 */
   id: string;

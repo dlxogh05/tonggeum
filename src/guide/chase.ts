@@ -1,4 +1,4 @@
-import { WALKING_SPEED } from "../network/network.ts";
+import { SIGNAL_WAIT, WALKING_SPEED } from "../network/network.ts";
 
 /** 타러 가는 길에 지금 어떤지. 거리는 실제로 걷게 될 m, 시각은 초다. */
 export interface Situation {
@@ -13,6 +13,13 @@ export interface Situation {
   speed: number | null;
   /** 내가 1km를 뛰는 데 걸리는 시간 */
   pace: number;
+}
+
+/** 다음에 건널 신호등 */
+export interface Signal {
+  isGreen: boolean;
+  /** 색이 바뀌기까지 남은 시간 */
+  left: number;
 }
 
 export interface Reach {
@@ -41,6 +48,8 @@ export const BRISK_WALK = 9 * 60;
 export const MARGIN = 30;
 /** 이만큼 남으면 넉넉하다. */
 const PLENTY = 90;
+/** 보행 초록불은 짧아도 이만큼 켜져 있다. */
+const SHORTEST_GREEN = 20;
 
 export function reachOf({ now, meters, access, waiting, speed, pace }: Situation): Reach {
   const going = Math.max(speed ?? WALKING_SPEED, SLOWEST);
@@ -48,6 +57,14 @@ export function reachOf({ now, meters, access, waiting, speed, pace }: Situation
     steady: now + meters / going + waiting + (going >= 1000 / RUNNING_PACE ? access / 2 : access),
     running: now + meters / Math.max(going, 1000 / pace) + access / 2
   };
+}
+
+/** seconds 뒤에 닿는 신호등에서 기다릴 시간. crossing은 건너는 데 걸리는 시간이다. 다음다음 색은 알 수 없어서 여느 때만큼 기다린다고 본다. */
+export function waitAt(signal: Signal | null, seconds: number, crossing: number): number {
+  if (!signal) return SIGNAL_WAIT;
+  const greenEnds = signal.isGreen ? signal.left : signal.left + SHORTEST_GREEN;
+  if (seconds + crossing > greenEnds) return SIGNAL_WAIT;
+  return signal.isGreen ? 0 : Math.max(signal.left - seconds, 0);
 }
 
 /** arrival에 오는 차를 탈 수 있는지 */

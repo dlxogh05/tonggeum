@@ -48,8 +48,8 @@ export function useLive(
   );
 }
 
-interface LiveAnswer {
-  body: LiveBuses | LiveTrains;
+interface LiveAnswer<Body> {
+  body: Body;
   /** 받은 시각(초) */
   at: number;
 }
@@ -64,8 +64,8 @@ const STALE_SECONDS = 90;
 function useAnswersTo(
   queries: readonly (string | null)[],
   often: readonly (string | null)[]
-): ReadonlyMap<string, LiveAnswer> {
-  const [answers, setAnswers] = useState<ReadonlyMap<string, LiveAnswer>>(new Map());
+): ReadonlyMap<string, LiveAnswer<LiveBuses | LiveTrains>> {
+  const [answers, setAnswers] = useState<ReadonlyMap<string, LiveAnswer<LiveBuses | LiveTrains>>>(new Map());
   // 배열은 그릴 때마다 새로 생기니 내용으로 견준다.
   const [allKey, oftenKey] = [queries, often].map((each) => [...new Set(each)].filter((query) => query !== null).join("\n"));
   useEffect(() => {
@@ -79,7 +79,7 @@ function useAnswersTo(
       const due = round++ % GLANCE_ROUNDS === 0 ? allKey : oftenKey;
       await Promise.all(
         due.split("\n").map(async (query) => {
-          const received = query && (await ask(query, leaving.signal).catch(() => null));
+          const received = query && (await askLive<LiveBuses | LiveTrains>(query, leaving.signal).catch(() => null));
           if (leaving.signal.aborted) return;
           setAnswers((before) => {
             const kept = [...before].filter(([, { at }]) => secondsNow() - at < STALE_SECONDS);
@@ -99,9 +99,9 @@ function useAnswersTo(
   return answers;
 }
 
-const secondsNow = () => tonightAt(new Date()).time;
+export const secondsNow = () => tonightAt(new Date()).time;
 
-async function ask(query: string, signal: AbortSignal): Promise<LiveAnswer> {
+export async function askLive<Body>(query: string, signal: AbortSignal): Promise<LiveAnswer<Body>> {
   const response = await fetch(`${import.meta.env.BASE_URL}api/live?${query}`, { signal });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const body = await response.json();

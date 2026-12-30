@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useLive } from "../app/useLive.ts";
 import type { Journey, Ride } from "../engine/journey.ts";
-import { BRISK_WALK, chase, MARGIN, reachOf, RUNNING_PACE, SLOWEST, type Chase } from "../guide/chase.ts";
+import { BRISK_WALK, chase, MARGIN, reachOf, RUNNING_PACE, SLOWEST, waitAt, type Chase, type Signal } from "../guide/chase.ts";
 import { paceOf, speedNow, speedOverall, type Fix } from "../guide/pace.ts";
 import { stagesOf, stopsLeft, targetOf, type Stage, type Target } from "../guide/stages.ts";
 import { useAwake } from "../guide/useAwake.ts";
+import { useSignal } from "../guide/useSignal.ts";
 import { isAround, useWalk, type Guidance } from "../guide/useWalk.ts";
 import { useWhereabouts, type Whereabouts } from "../guide/useWhereabouts.ts";
 import { distance, formatMeters, toLatLon, type Point } from "../network/geo.ts";
@@ -12,6 +13,7 @@ import { accessSeconds, pointOf, SIGNAL_WAIT, strollSeconds, WALKING_SPEED, walk
 import { shortNameOf } from "../places/gazetteer.ts";
 import { formatClock, formatDuration, formatPace, formatTime, hours } from "../plan/clock.ts";
 import type { Home } from "../plan/plan.ts";
+import type { Turn } from "../streets/walk.ts";
 import "./Guide.css";
 import { Icon } from "./Icon.tsx";
 import { LineBadge } from "./LineBadge.tsx";
@@ -143,7 +145,9 @@ function Boarding({ stage, stops, time, whereabouts, pace, start, isFirst, isIns
   const guidance = useWalk(here, start, isInside ? null : stop, stops);
   const { meters, access, isUnder } = leftTo(stops, stop, { here, guidance, speed: overall, time });
   const signals = isUnder || !guidance ? 0 : aheadOf(guidance).signals;
-  const situation = { now: time, meters: meters ?? 0, access, waiting: signals * SIGNAL_WAIT, speed: overall, pace };
+  const signal = useSignal(here && !isUnder ? guidance : null, time);
+  const waiting = signals === 0 ? 0 : waitAhead(guidance!, signal, overall) + (signals - 1) * SIGNAL_WAIT;
+  const situation = { now: time, meters: meters ?? 0, access, waiting, speed: overall, pace };
   const reach = reachOf(situation);
   // 내 자리를 모르면 지금 나서는 것으로 보고 탈 차를 고른다.
   const wholeWalk = guidance ? aheadOf(guidance) : { meters: walkMeters(stops, start, stop), signals: 0 };
@@ -176,6 +180,7 @@ function Boarding({ stage, stops, time, whereabouts, pace, start, isFirst, isIns
           guidance={guidance}
           me={here?.place ?? null}
           goal={{ place: guidance.going.walk.path.at(-1)!, isHome: false, name: goalName }}
+          signal={signal}
         />
       )}
 
@@ -270,8 +275,17 @@ function leftTo(stops: Stops, stop: number, { here, guidance, speed, time }: Lea
 /** 앞으로 걸을 길 */
 const aheadOf = ({ going: { progress } }: Guidance): Stroll => ({
   meters: progress.left,
-  signals: progress.ahead.filter(({ over }) => over === "신호등 횡단보도").length
+  signals: progress.ahead.filter(hasSignal).length
 });
+
+const hasSignal = ({ over }: Turn) => over === "신호등 횡단보도";
+
+/** 가던 빠르기로 가면 다음 신호등에서 기다릴 시간. 느리게 왔어도 건널 때는 걷는 빠르기로 건넌다. */
+function waitAhead({ going: { progress } }: Guidance, signal: Signal | null, speed: number | null): number {
+  const next = progress.ahead.find(hasSignal)!;
+  const going = Math.max(speed ?? WALKING_SPEED, SLOWEST);
+  return waitAt(signal, Math.max(next.at - progress.at, 0) / going, (next.end! - next.at) / Math.max(going, WALKING_SPEED));
+}
 
 function adviseOn({ verdict, spare, needed }: Chase, pace: number): ReactNode {
   if (verdict === "easy") return <>지금처럼 가면 <strong>{formatDuration(spare)}</strong> 남아요</>;
@@ -406,6 +420,7 @@ function Homeward({ home, seconds, start, stops, time, whereabouts, onNext }: Ho
   const from = pointOf(stops, start);
   const here = last && isAround(last.place, [from, home.place]) ? last : undefined;
   const guidance = useWalk(here, start, home.place, stops);
+  const signal = useSignal(here ? guidance : null, time);
   const meters = guidance?.going.progress.left ?? walkMeters(stops, here?.place ?? from, home.place);
   // 아직 차에서 내리지 않았거나 위치가 옛것이면 찾아 둔 길의 시간을 쓴다.
   const left = here ? meters / Math.max(speedOverall(fixes, time) ?? WALKING_SPEED, SLOWEST) : seconds;
@@ -420,6 +435,7 @@ function Homeward({ home, seconds, start, stops, time, whereabouts, onNext }: Ho
           guidance={guidance}
           me={here?.place ?? null}
           goal={{ place: home.place, isHome: true, name: home.name }}
+          signal={signal}
         />
       )}
       <div className="until">

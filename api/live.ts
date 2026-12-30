@@ -1,11 +1,12 @@
-import type { LiveBus, LiveBuses, LiveTrain, LiveTrains } from "../src/live/live.ts";
+import type { LiveBus, LiveBuses, LiveSignals, LiveTrain, LiveTrains, SignalSide } from "../src/live/live.ts";
 
 /**
- * 다가오는 차가 어디쯤 왔는지 공공데이터에 물어 한 가지 꼴로 답한다. 인증키가 브라우저에 드러나지 않게 서버를 거친다.
+ * 다가오는 차가 어디쯤 왔는지, 신호등이 언제 바뀌는지 공공데이터에 물어 한 가지 꼴로 답한다. 인증키가 브라우저에 드러나지 않게 서버를 거친다.
  *
  *   GET /api/live?route=S100100025&stop=23   노선 번호와 타는 곳의 순번. 맨 앞 글자가 지역이다(S 서울 · G 경기 · I 인천).
  *       &to=41                               내리는 곳의 순번. 붙이면 서울 버스는 거기까지 지금 얼마나 걸리는지도 답한다.
  *   GET /api/live?station=강남                지하철역
+ *   GET /api/live?crossroad=20386            서울 교차로의 보행 신호. 번호는 src/data/crossroads.json에 있다.
  *
  * 베르셀이 이 파일 하나만 따로 돌리므로 다른 파일은 형만 빌려 쓴다.
  */
@@ -16,10 +17,12 @@ export default {
     const stop = Number(searchParams.get("stop"));
     const to = Number(searchParams.get("to"));
     const station = searchParams.get("station") ?? "";
+    const crossroad = searchParams.get("crossroad") ?? "";
     try {
       if (region && stop > 0) return answer(await busesTo[region as Region](id, stop, to));
       if (/^[가-힣\w().,· ]{1,20}$/.test(station)) return answer({ trains: await trainsTo(station) });
-      return Response.json({ error: "route와 stop, 또는 station이 있어야 해요." }, { status: 400 });
+      if (/^\d{1,5}$/.test(crossroad)) return answer({ signals: await signalsAt(crossroad) });
+      return Response.json({ error: "route와 stop, station, crossroad 가운데 하나가 있어야 해요." }, { status: 400 });
     } catch (error) {
       // 요청 주소에 인증키가 들어 있으므로 까닭은 이름만 적는다.
       console.error("실시간 정보를 받지 못했어요.", error instanceof Upstream ? error.message : (error as Error).name);
@@ -28,8 +31,8 @@ export default {
   }
 };
 
-/** 같은 정류장을 보는 사람이 많아도 10초에 한 번만 묻는다. */
-const answer = (body: LiveBuses | LiveTrains) =>
+/** 같은 곳을 보는 사람이 많아도 10초에 한 번만 묻는다. */
+const answer = (body: LiveBuses | LiveTrains | LiveSignals) =>
   Response.json(body, { headers: { "Cache-Control": "public, max-age=5, s-maxage=10" } });
 
 const SEOUL = "http://ws.bus.go.kr/api/rest";
@@ -37,6 +40,7 @@ const GYEONGGI = "https://apis.data.go.kr/6410000";
 const NATIONWIDE = "https://apis.data.go.kr/1613000";
 const INCHEON = "23";
 const SUBWAY = "http://swopenapi.seoul.go.kr/api/subway";
+const SIGNALS = "https://t-data.seoul.go.kr/apig/apiman-gateway/tapi/v2xSignalPhaseTimingFusionCurrentInfo/1.0";
 
 type Region = "S" | "G" | "I";
 type Row = Record<string, string | number | null | undefined>;
@@ -221,6 +225,29 @@ const LEFT = "2";
 function numberOf(line: string, id: string): number {
   const digits = id.replace(/\D/g, "");
   return Number(line === "2호선" ? digits.replace(/^[^15]/, "2") : digits);
+}
+
+const SIDES: SignalSide[] = ["nt", "ne", "et", "se", "st", "sw", "wt", "nw"];
+/** 언제 바뀔지 모르면 3,600초로 적혀 있다. */
+const UNKNOWN_SECONDS = 3600;
+/** 초록불이 끝나는 마지막 2초를 빨간불로 적기도 한다. 곧 초록불이 된다고 잘못 말하지 않게, 이보다 짧은 빨간불은 바뀌는 때로 본다. */
+const BRIEF_RED = 3;
+/** 이보다 오래 새로 알려 오지 않은 신호는 믿지 않는다. 보통 5초 안에 온다. */
+const OLD_SIGNAL_SECONDS = 30;
+
+async function signalsAt(itstId: string): Promise<LiveSignals["signals"]> {
+  const query = new URLSearchParams({ apikey: process.env.SEOUL_SIGNAL_KEY ?? "", itstId, type: "json", numOfRows: "1" });
+  const [now] = listOf(await ask(`${SIGNALS}?${query}`));
+  const ago = (Date.now() - Number(now?.trsmUtcTime)) / 1000;
+  if (!now || ago > OLD_SIGNAL_SECONDS) return {};
+  return Object.fromEntries(
+    SIDES.flatMap((side) => {
+      const [written, state] = [Number(now[`${side}PdsgRmdrCs`] ?? NaN) / 10, now[`${side}PdsgStatNm`]];
+      const isGreen = String(state).includes("Allowed");
+      if (!state || !(written < UNKNOWN_SECONDS)) return [];
+      return [[side, { isGreen, seconds: isGreen || written > BRIEF_RED ? Math.max(Math.round(written - ago), 0) : 0 }]];
+    })
+  );
 }
 
 /** 한국 시각으로 적힌 "2026-12-29 04:14:48.0"이나 "20261229041448"에서 지금까지 흐른 시간(초) */

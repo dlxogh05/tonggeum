@@ -66,6 +66,7 @@ describe("골목길 찾기", () => {
     const walk = walkOn(graph, { x: 100, y: 100 }, { x: 100, y: 130 });
     expect(walk.meters).toBeCloseTo(230);
     expect(walk.turns.map(({ over, side }) => [over, side])).toEqual([["신호등 횡단보도", "왼쪽"], [null, "왼쪽"]]);
+    expect(walk.turns[0].end! - walk.turns[0].at).toBeCloseTo(30);
   });
 
   it("들어갈 수 없는 길로는 가지 않고, 이어진 길이 없으면 null이다", () => {

@@ -33,6 +33,7 @@ describe("실시간 정보를 묻는 서버 함수", () => {
     vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
     vi.stubEnv("DATA_GO_KR_KEY", "secret%2Bkey");
     vi.stubEnv("SEOUL_SUBWAY_KEY", "subway-secret");
+    vi.stubEnv("SEOUL_SIGNAL_KEY", "signal-secret");
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -214,16 +215,39 @@ describe("실시간 정보를 묻는 서버 함수", () => {
     expect((await ask("station=강남")).status).toBe(502);
   });
 
+  it("보행 신호는 알려 온 뒤로 지난 시간을 빼고, 언제 바뀔지 모르는 것과 오래된 것은 뺀다. 초록불 끝의 짧은 빨간불은 바뀌는 때로 본다", async () => {
+    const [stop, walk, blink] = ["stop-And-Remain", "protected-Movement-Allowed", "permissive-Movement-Allowed"];
+    const states = {
+      ...{ ntPdsgRmdrCs: 284, ntPdsgStatNm: walk, etPdsgRmdrCs: 640, etPdsgStatNm: stop, stPdsgRmdrCs: 94, stPdsgStatNm: blink },
+      ...{ wtPdsgRmdrCs: 36001, wtPdsgStatNm: stop, nePdsgRmdrCs: 16, nePdsgStatNm: stop, sePdsgRmdrCs: 30, sePdsgStatNm: walk },
+      ...{ swPdsgRmdrCs: null, swPdsgStatNm: null, nwStsgRmdrCs: 200, nwStsgStatNm: walk }
+    };
+    answerWith({
+      "itstId=20386": [{ trsmUtcTime: NOW.getTime() - 4000, ...states }],
+      "itstId=2899": [{ trsmUtcTime: NOW.getTime() - 40_000, ...states }],
+      "itstId=99999": []
+    });
+    const { status, body } = await ask("crossroad=20386");
+    expect(status).toBe(200);
+    expect(body.signals).toEqual({
+      ...{ nt: { isGreen: true, seconds: 24 }, et: { isGreen: false, seconds: 60 }, st: { isGreen: true, seconds: 5 } },
+      ...{ ne: { isGreen: false, seconds: 0 }, se: { isGreen: true, seconds: 0 } }
+    });
+    for (const crossroad of ["2899", "99999"]) expect((await ask(`crossroad=${crossroad}`)).body.signals).toEqual({});
+  });
+
   it("잘못 물으면 400, 공공데이터가 답하지 않으면 502로 답하고 인증키는 어디에도 적지 않는다", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     answerWith({});
-    for (const query of ["", "route=S1&stop=3", "route=S100100025", "station=../../x"]) {
+    for (const query of ["", "route=S1&stop=3", "route=S100100025", "station=../../x", "crossroad=서울"]) {
       expect((await ask(query)).status, query).toBe(400);
     }
-    const failed = await ask("route=S100100025&stop=30");
-    expect(failed.status).toBe(502);
-    expect(failed.headers.get("cache-control")).toBeNull();
-    expect(JSON.stringify([failed.body, logged.mock.calls])).not.toMatch(/secret/);
+    for (const query of ["route=S100100025&stop=30", "crossroad=20386"]) {
+      const failed = await ask(query);
+      expect(failed.status).toBe(502);
+      expect(failed.headers.get("cache-control")).toBeNull();
+      expect(JSON.stringify([failed.body, logged.mock.calls])).not.toMatch(/secret/);
+    }
     logged.mockRestore();
   });
 });

@@ -11,6 +11,7 @@
     "collect": "node pipeline/collect.ts",
     "build:data": "node pipeline/build.ts",
     "build:streets": "node pipeline/streets.ts",
+    "build:crossroads": "node pipeline/crossroads.ts",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",

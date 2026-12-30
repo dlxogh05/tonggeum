@@ -13,6 +13,8 @@ export interface Turn {
   over: "횡단보도" | "신호등 횡단보도" | "계단" | null;
   /** 들어서는 길의 이름 */
   name: string | null;
+  /** 건너거나 오르내리는 것이 끝나는 곳까지의 거리(m) */
+  end?: number;
 }
 
 export interface Walk<Id = unknown> {
@@ -44,7 +46,10 @@ export function toWalk<Id>({ id, path, steps }: Found<Id>): Walk<Id> {
     const bend = bendAt(path, at);
     const side: Side = Math.abs(bend) < BEND ? "앞" : bend > 0 ? "왼쪽" : "오른쪽";
     const isTurn = side !== "앞" && choices > 2 && at - (turns.at(-1)?.at ?? -Infinity) > TOGETHER;
-    if (isNewOver || (isTurn && over === null)) turns.push({ at, side, over, name: over ? null : nameAhead(steps, i) });
+    if (isNewOver) {
+      const after = steps.slice(i).find((step) => step.edge.kind !== edge.kind);
+      turns.push({ at, side, over, name: null, end: after ? marks[after.from] : meters });
+    } else if (isTurn && over === null) turns.push({ at, side, over, name: nameAhead(steps, i) });
   });
   return { id, path, meters, turns: withoutJogs(turns).filter(({ at }) => meters - at > 3) };
 }

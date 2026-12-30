@@ -16,6 +16,11 @@ const SOURCES = [
   { what: "인천 버스", who: "국토교통부 TAGO", url: "https://www.data.go.kr/data/15098529/openapi.do" },
   { what: "서울에 오는 버스 막차", who: "서울특별시", url: "https://www.data.go.kr/data/15000193/openapi.do" },
   { what: "실시간 위치", who: "서울특별시·경기도·국토교통부", url: "https://www.data.go.kr/data/15000332/openapi.do" },
+  {
+    what: "신호등 남은 시간",
+    who: "서울교통빅데이터플랫폼",
+    url: "https://t-data.seoul.go.kr/dataprovide/trafficdataviewopenapi.do?data_id=10381"
+  },
   { what: "밤에 붐비는 역", who: "서울특별시", url: "https://data.seoul.go.kr/dataList/OA-12252/S/1/datasetView.do" },
   { what: "지도", who: "© OpenStreetMap 기여자", url: "https://www.openstreetmap.org/copyright" }
 ];

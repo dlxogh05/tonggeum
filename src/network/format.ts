@@ -99,6 +99,9 @@ export interface BasemapFile {
   railways: number[][];
 }
 
+/** 신호가 언제 바뀌는지 알려 주는 서울 교차로. [번호, x, y] */
+export type CrossroadsFile = [number, number, number][];
+
 export function toDeltas(values: readonly number[]): number[] {
   return values.map((value, i) => (i === 0 ? value : value - values[i - 1]));
 }
