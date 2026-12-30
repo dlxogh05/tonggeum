@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { eachLimit, fetchText, readJson, save, saveOnce } from "./http.ts";
+import { eachLimit, fetchText, keyOf, readJson, save, saveOnce } from "./http.ts";
 
 // 서울 열린데이터광장의 노선별 지하철역 정보와 역별 열차 시각표
 const STATIONS = "SearchSTNBySubwayLineInfo";
@@ -31,7 +31,7 @@ interface Result {
 }
 
 async function call<T>(service: string, ...params: (string | number)[]): Promise<T[]> {
-  const path = [process.env.SEOUL_OPENAPI_KEY, "json", service, 1, 1000, ...params].join("/");
+  const path = [keyOf("SEOUL_OPENAPI_KEY"), "json", service, 1, 1000, ...params].join("/");
   const read = (text: string): T[] => {
     const answer = JSON.parse(text) as Result & Record<string, Result & { row: T[] }>;
     const { CODE, MESSAGE } = (answer[service] ?? answer).RESULT;

@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { fetchText, readJson, save } from "./http.ts";
+import { fetchText, keyOf, readJson, save } from "./http.ts";
 
 // 서울시 지하철 호선별 역별 시간대별 승하차 인원(서울 열린데이터광장 OA-12252)
 const SERVICE = "CardSubwayTime";
@@ -22,7 +22,7 @@ type Envelope = Record<typeof SERVICE, { RESULT: { CODE: string; MESSAGE: string
 
 export async function collectSubwayRiders(dir: string): Promise<void> {
   const month = latestMonth();
-  const url = `http://openapi.seoul.go.kr:8088/${process.env.SEOUL_OPENAPI_KEY}/json/${SERVICE}/1/1000/${month}/`;
+  const url = `http://openapi.seoul.go.kr:8088/${keyOf("SEOUL_OPENAPI_KEY")}/json/${SERVICE}/1/1000/${month}/`;
   const text = await fetchText(url, {
     verify(body) {
       const result = (JSON.parse(body) as Partial<Envelope>)[SERVICE]?.RESULT;

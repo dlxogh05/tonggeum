@@ -4,6 +4,9 @@ import { dirname } from "node:path";
 
 const RETRIES = 5;
 
+/** 환경 변수에 넣은 인증키. 붙여 넣을 때 끝에 줄바꿈이 딸려 오기도 한다. */
+export const keyOf = (name: string) => (process.env[name] ?? "").trim();
+
 interface FetchOptions extends RequestInit {
   /** 응답은 200인데 본문에 오류가 적혀 오는 API가 많다. 본문이 잘못됐으면 던진다. */
   verify?: (text: string) => void;

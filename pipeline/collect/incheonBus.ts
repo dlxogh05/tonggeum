@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { eachLimit, fetchText, readJson, save, saveOnce } from "./http.ts";
+import { eachLimit, fetchText, keyOf, readJson, save, saveOnce } from "./http.ts";
 
 // 국토교통부_(TAGO)_버스노선정보(data.go.kr 15098529)
 const BASE = "https://apis.data.go.kr/1613000/BusRouteInfoInqireService";
@@ -40,7 +40,7 @@ interface Envelope<T> {
 async function call(operation: string, params: Record<string, string>): Promise<string> {
   const url = new URL(`${BASE}/${operation}`);
   url.search = new URLSearchParams({
-    serviceKey: process.env.DATA_GO_KR_KEY ?? "",
+    serviceKey: keyOf("DATA_GO_KR_KEY"),
     _type: "json",
     cityCode: INCHEON,
     numOfRows: "1000",

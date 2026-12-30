@@ -9,7 +9,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CrossroadsFile } from "../src/network/format.ts";
 import { toPlane } from "../src/network/geo.ts";
-import { fetchText } from "./collect/http.ts";
+import { fetchText, keyOf } from "./collect/http.ts";
 import { dataDir } from "./paths.ts";
 
 // 행정안전부 한국지역정보개발원_(전국 통합데이터) 교통안전 신호등 실시간 정보(공공데이터포털 15157604)
@@ -28,7 +28,7 @@ if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 const rows: Row[] = [];
 for (let page = 1, total = Infinity; rows.length < total; page++) {
-  const serviceKey = decodeURIComponent(process.env.DATA_GO_KR_KEY ?? "");
+  const serviceKey = decodeURIComponent(keyOf("DATA_GO_KR_KEY"));
   const query = new URLSearchParams({ serviceKey, pageNo: String(page), numOfRows: String(PAGE), type: "json" });
   const text = await fetchText(`${SERVICE}?${query}`, {
     verify(body) {

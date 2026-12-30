@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { eachLimit, fetchText, readJson, save, saveOnce } from "./http.ts";
+import { eachLimit, fetchText, keyOf, readJson, save, saveOnce } from "./http.ts";
 
 // 서울특별시_노선정보조회 서비스. "Staion"은 원래 API 이름에 있는 오타다.
 const BASE = "http://ws.bus.go.kr/api/rest/busRouteInfo";
@@ -41,7 +41,7 @@ const CLOSED = "9";
 function urlOf(operation: string, params: Record<string, string>): URL {
   const url = new URL(`${BASE}/${operation}`);
   url.search = new URLSearchParams({
-    serviceKey: process.env.DATA_GO_KR_KEY ?? "",
+    serviceKey: keyOf("DATA_GO_KR_KEY"),
     resultType: "json",
     ...params
   }).toString();
