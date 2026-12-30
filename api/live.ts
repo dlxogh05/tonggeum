@@ -147,11 +147,11 @@ const SUBWAY_LINES: Record<string, string> = {
 
 async function trainsTo(station: string): Promise<LiveTrain[]> {
   const key = process.env.SEOUL_SUBWAY_KEY ?? "";
-  const { errorMessage, realtimeArrivalList } = await ask(
+  // 열차가 없거나 묻지 못했으면 errorMessage 없이 code만 온다. INFO-200은 오는 열차가 없다는 뜻이다.
+  const { errorMessage, code = errorMessage?.code, realtimeArrivalList } = await ask(
     `${SUBWAY}/${key}/json/realtimeStationArrival/0/40/${encodeURIComponent(station)}`
   );
-  // INFO-200은 오는 열차가 없다는 뜻이다.
-  if (errorMessage && !["INFO-000", "INFO-200"].includes(errorMessage.code)) throw new Upstream(errorMessage.code);
+  if (!["INFO-000", "INFO-200"].includes(code)) throw new Upstream(`지하철 ${code}`);
   const trains = listOf(realtimeArrivalList)
     .filter(({ arvlCd }) => arvlCd !== LEFT)
     .map((train) => {

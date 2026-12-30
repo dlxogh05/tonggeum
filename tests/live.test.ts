@@ -165,6 +165,14 @@ describe("실시간 정보를 묻는 서버 함수", () => {
     ]);
   });
 
+  it("오는 열차가 없는 것과 묻지 못한 것을 가른다", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    answerWith({ Arrival: { status: 500, code: "INFO-200" } });
+    expect(await ask("station=강남")).toMatchObject({ status: 200, body: { trains: [] } });
+    answerWith({ Arrival: { status: 500, code: "ERROR-404" } });
+    expect((await ask("station=강남")).status).toBe(502);
+  });
+
   it("잘못 물으면 400, 공공데이터가 답하지 않으면 502로 답하고 인증키는 어디에도 적지 않는다", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     answerWith({});
