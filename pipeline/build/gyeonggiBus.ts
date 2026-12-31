@@ -23,6 +23,12 @@ const KINDS: Record<string, LineKind> = {
 /** 미리 예약해야 타는 버스와 새벽 3시에 한 번 나오는 출근 버스(100출). 뒤엣것은 밤에 막차로 잘못 잡힌다. */
 const LEFT_OUT = /예약|출$/;
 
+/**
+ * 적힌 막차가 다니지 않는 노선과 방향. 2026-12-30과 31일 밤에 버스 위치를 물어, 같은 시의 다른 버스는 보이는데
+ * 이틀 다 안 보인 것만 적는다. 파주 93-3의 돌아오는 막차는 23:00으로 적혀 있지만 22시 반쯤 이미 지나갔다.
+ */
+const LAST_NOT_SEEN = new Set(["229000127 down"]);
+
 /** 요일마다 열 이름 앞에 붙는 말 */
 const DAY_PREFIX: Record<DayType, string> = { weekday: "", saturday: "sat", holiday: "sun" };
 
@@ -148,7 +154,8 @@ function readHours(route: Row, day: DayType, direction: "up" | "down"): Hours | 
   const [firstTime, lastTime] = [column(`${direction}FirstTime`), column(`${direction}LastTime`)];
   if (isBlank(firstTime, lastTime)) return null;
   const every = Number(column("npeekAlloc")) || Number(column("peekAlloc")) || 0;
-  const isFirstOnly = every === 0 && ["", "00:00", firstTime].includes(lastTime);
+  const isUnknown = LAST_NOT_SEEN.has(`${route.routeId} ${direction}`) || ["", "00:00"].includes(lastTime);
+  const isFirstOnly = every === 0 && (isUnknown || lastTime === firstTime);
   const first = parseFirst(firstTime);
   const last = isFirstOnly ? first : parseLast(lastTime);
   if (first === null || last === null || last < first) return null;
