@@ -93,6 +93,13 @@
   }
 }
 
+/* 폰에서 혼자 볼 때는 지도의 이름 아래에 같은 시각이 적혀 있으니 지도에 자리를 내준다. */
+@media (max-width: 59.99rem) {
+  .area-list:not([data-group]) {
+    display: none;
+  }
+}
+
 @media (min-width: 60rem) {
   .area-list {
     & ol {

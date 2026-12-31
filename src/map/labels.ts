@@ -1,4 +1,5 @@
 import type { Point } from "../network/geo.ts";
+import { formatTime } from "../plan/clock.ts";
 import { toScreen, type Camera, type Viewport } from "./camera.ts";
 import { LetterWidths } from "./letterWidths.ts";
 import type { Palette } from "./palette.ts";
@@ -10,10 +11,18 @@ export interface Label {
   kind: "district" | "area" | "neighborhood" | "station" | "stop";
   /** 이때가 지나면 심야버스로도 집에 갈 수 없다. 알면 그 뒤에 이름을 흐리게 쓴다. */
   until?: number;
+  /** 막차를 타려면 나서야 하는 시각. 있으면 이름 아래에 적는다. until도 있어야 한다. */
+  leaveBy?: number;
 }
 
 /** time에도 집에 갈 수 있는 곳인지. 끊기는 시각을 모르면 켜진 것으로 본다. */
 export const isLit = (until: number | undefined, time = 0) => until === undefined || until >= time;
+
+/** 이름 아래에 적을 시각. 막차가 끊긴 뒤에는 심야버스를 타려면 나서야 하는 시각이다. */
+function leaveByText({ leaveBy, until }: Label, time: number): string | null {
+  if (leaveBy === undefined) return null;
+  return leaveBy >= time ? formatTime(leaveBy) : `심야 ${formatTime(until!)}`;
+}
 
 /** 이만큼 다가가야 이름이 보인다. */
 const MIN_ZOOM: Record<Label["kind"], number> = {
@@ -25,6 +34,8 @@ const MIN_ZOOM: Record<Label["kind"], number> = {
 };
 
 const SIZE: Record<Label["kind"], number> = { district: 12, area: 13, neighborhood: 12, station: 12, stop: 12 };
+/** 이름 아래에 적는 시각의 줄 높이 */
+const TIME_LINE = 16;
 /** 글자 둘레에 비워 두는 폭 */
 const GAP = { x: 22, y: 9 };
 
@@ -50,22 +61,29 @@ export class Labels {
       if (spot.x < -40 || spot.x > viewport.width + 40 || spot.y < -20 || spot.y > viewport.height + 20) continue;
 
       const size = SIZE[label.kind];
+      const lit = isLit(label.until, time);
+      const leaveBy = lit && leaveByText(label, time);
       context.font = `${label.kind === "area" ? 500 : 400} ${size}px ${palette.font}`;
-      const half = (this.letterWidths.of(context, label.name, size) + GAP.x) / 2;
+      const width = this.letterWidths.of(context, label.name, size);
+      const half = (Math.max(width, leaveBy ? this.letterWidths.of(context, leaveBy, size) : 0) + GAP.x) / 2;
       const box = {
         left: spot.x - half,
         right: spot.x + half,
         top: spot.y - size / 2 - GAP.y,
-        bottom: spot.y + size / 2 + GAP.y
+        bottom: spot.y + size / 2 + GAP.y + (leaveBy ? TIME_LINE : 0)
       };
       if (taken.some((other) => overlaps(box, other))) continue;
       taken.push(box);
 
-      const lit = isLit(label.until, time);
       context.fillStyle = label.kind === "area" && lit ? palette.ink : palette.dim;
       context.globalAlpha = lit ? 1 : 0.55;
       context.strokeText(label.name, spot.x, spot.y);
       context.fillText(label.name, spot.x, spot.y);
+      if (leaveBy) {
+        context.fillStyle = label.leaveBy! >= time ? palette.lamp : palette.ember;
+        context.strokeText(leaveBy, spot.x, spot.y + TIME_LINE);
+        context.fillText(leaveBy, spot.x, spot.y + TIME_LINE);
+      }
     }
     context.globalAlpha = 1;
   }

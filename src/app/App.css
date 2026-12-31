@@ -106,6 +106,11 @@
     overflow: hidden;
   }
 
+  /* 동네 목록이 없으면 단추 아래를 비워 두지 않는다. */
+  .here:not(:has(+ .area-list[data-group])) {
+    margin-bottom: 0;
+  }
+
   /* 동네 목록에서는 지도에 자리를 내주고, 갈 길을 볼 때 보인다. */
   .app:not([data-picked]) .news {
     display: none;

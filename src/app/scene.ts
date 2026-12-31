@@ -25,11 +25,19 @@ export function toAreas({ areas }: PlacesFile, meetings: readonly Meeting[], hom
   });
 }
 
-/** 지도에 쓸 이름. 앞에 있을수록 먼저 자리를 차지한다. */
-export function toLabels({ districts, suburbs, neighborhoods }: PlacesFile, areas: readonly Area[]): Label[] {
+/** 지도에 쓸 이름. 앞에 있을수록 먼저 자리를 차지한다. hasTimes면 번화가마다 나서야 하는 시각도 적는다. */
+export function toLabels({ districts, suburbs, neighborhoods }: PlacesFile, areas: readonly Area[], hasTimes: boolean): Label[] {
   const areaNames = new Set(areas.map((area) => area.name));
   return [
-    ...areas.map(({ name, place, overnight }): Label => ({ name, place, until: overnight, kind: "area" })),
+    ...areas.map(
+      ({ name, place, until, overnight }): Label => ({
+        name,
+        place,
+        until: overnight,
+        leaveBy: hasTimes && overnight !== NEVER ? until : undefined,
+        kind: "area"
+      })
+    ),
     ...[...suburbs, ...districts]
       .filter(({ name }) => !areaNames.has(name))
       .map((at): Label => ({ name: at.name, place: toPlane(at), kind: "district" })),

@@ -141,7 +141,9 @@ export function App({ opened }: { opened: Opened }) {
     // homes를 빼 둔 것은 일부러다. 답이 새 집에 맞게 바뀔 때까지 앞의 집 이름을 그대로 쓴다.
     [city.places, curfews.output]
   );
-  const labels = useMemo(() => (city.places ? toLabels(city.places, areas) : []), [city.places, areas]);
+  // 갈 길을 보는 동안에는 그 길이 잘 보이게 이름만 적는다.
+  const hasTimes = picked === null;
+  const labels = useMemo(() => (city.places ? toLabels(city.places, areas, hasTimes) : []), [city.places, areas, hasTimes]);
   const chosenHome = homes[choice.home]?.place;
   const paths = usePaths(city.stops, trace, day, picked?.place ?? null, chosenHome, journey);
   const routes = useMemo(
@@ -521,19 +523,27 @@ function LitSummary({ lit, time, homes, isSample, areas }: LitSummaryProps) {
   const overnightOnly = count - lit.last[minute];
   const [closing] = areas.filter(({ until }) => until >= EVENING + (minute + 1) * 60).sort((a, b) => a.until - b.until);
   return (
-    <p>
-      {isSample && `${homes[0].name} 근처에 산다면 `}
-      정류장 <strong>{formatCount(count)}곳</strong>에서 {homes.length > 1 && "모두 "}집에 갈 수 있어요
-      {overnightOnly > 0 && (
-        <>
-          . <em>{formatCount(overnightOnly)}곳</em>은 심야버스로만 가요
-        </>
-      )}
-      {closing && (
-        <>
-          . 다음으로 끊기는 곳은 <strong>{closing.name}</strong> {formatTime(closing.until)}
-        </>
-      )}
-    </p>
+    <>
+      {/* 폰에서는 불빛의 뜻만 짧게 적고 수는 넓은 화면에만 적는다. */}
+      <p className="meaning">
+        {isSample ? `${homes[0].name}이 집이라면` : "불이 켜진 곳에서는"}
+        <br />
+        {isSample ? "불이 켜진 곳에서 갈 수 있어요" : `아직 ${homes.length > 1 ? "모두 " : ""}집에 갈 수 있어요`}
+      </p>
+      <p className="counts">
+        {isSample && `${homes[0].name} 근처에 산다면 `}
+        정류장 <strong>{formatCount(count)}곳</strong>에서 {homes.length > 1 && "모두 "}집에 갈 수 있어요
+        {overnightOnly > 0 && (
+          <>
+            . <em>{formatCount(overnightOnly)}곳</em>은 심야버스로만 가요
+          </>
+        )}
+        {closing && (
+          <>
+            . 다음으로 끊기는 곳은 <strong>{closing.name}</strong> {formatTime(closing.until)}
+          </>
+        )}
+      </p>
+    </>
   );
 }

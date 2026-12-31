@@ -12,6 +12,7 @@ export interface Palette {
   crossing: string;
   lamp: string;
   amber: string;
+  ember: string;
   ink: string;
   dim: string;
   exit: string;
@@ -34,6 +35,7 @@ export function readPalette(element: Element): Palette {
     crossing: color("crossing"),
     lamp: color("lamp"),
     amber: color("amber"),
+    ember: color("ember"),
     ink: color("ink"),
     dim: color("ink-dim"),
     exit: color("exit"),
