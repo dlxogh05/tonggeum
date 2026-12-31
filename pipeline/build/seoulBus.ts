@@ -29,14 +29,12 @@ const MAX_LATER_THAN_STOP = 5;
 /** 막차가 서지 않는 정류장이 이만큼은 돼야 그 앞차를 따로 싣는다. 이보다 적으면 옆 정류장에서 타면 된다. */
 const MIN_EARLIER_STOPS = 2;
 
-/** 서울시는 정류장의 첫차·막차 시각을 아침마다 어제 것으로 바꾼다. 이 시각(시) 전에 받은 것은 그제 것으로 본다. */
-const UPDATED_BY = 8;
-
 /** kept는 지난번에 만든 시각표. 정류장 시각은 하루치라서, 이번에 받은 요일만 바꾸고 다른 요일은 지난번 것을 둔다. */
 export async function buildSeoulBus(dir: string, collectedAt: Date, kept: Schedule | null): Promise<Schedule> {
   const schedule: Schedule = { stops: [], frequencies: [], trains: [] };
   const skipped: string[] = [];
   const day = observedDay(collectedAt);
+  if (!day) console.log("서울버스: 어느 요일의 시각인지 알 수 없어 처음 보는 노선만 싣는다");
   const keptRuns = Map.groupBy(kept?.frequencies ?? [], ({ route }) => route);
 
   for (const route of await readSeoulBusRoutes(dir)) {
@@ -45,13 +43,14 @@ export async function buildSeoulBus(dir: string, collectedAt: Date, kept: Schedu
     const rows = await readSeoulBusStops(dir, route.busRouteId);
     const stops = rows.map(toStop);
     const lastTimes = kind === "심야" ? new Map<number, number>() : readLastTimes(route, rows);
-    const patterns = toPatterns(route, kind, rows, day)
+    const patterns = toPatterns(route, kind, rows, day ?? "weekday")
       .flatMap((pattern) => splitLastRun(pattern, lastTimes))
       .flatMap((pattern) => keepServed(pattern, stops) ?? []);
     if (patterns.length === 0) skipped.push(route.busRouteNm);
     const late = patterns.length > 0 && lateRun(route, patterns[0]);
     const runs = late ? [...patterns, late] : patterns;
-    schedule.frequencies.push(...replaceDay(keptRuns.get(`S${route.busRouteId}`) ?? [], runs, day));
+    const known = keptRuns.get(`S${route.busRouteId}`) ?? [];
+    schedule.frequencies.push(...(day || known.length === 0 ? replaceDay(known, runs, day ?? "weekday") : known));
     schedule.stops.push(...stops);
   }
   // 이번에 받은 노선에서는 빠졌어도 지난번 운행이 서는 정류장은 남긴다.
@@ -62,10 +61,13 @@ export async function buildSeoulBus(dir: string, collectedAt: Date, kept: Schedu
   return schedule;
 }
 
-/** 받은 시각이 어느 요일에 다닌 버스의 것인지 */
-export function observedDay(collectedAt: Date): DayType {
-  const { day } = tonightAt(new Date(collectedAt.getTime() - hours(24 + UPDATED_BY - 5) * 1000));
-  return day === "late" ? "weekday" : day;
+/** 받은 시각이 어느 요일에 다닌 버스의 것인지. 서울시는 어제 것이나 그제 것을 주므로, 두 밤의 요일이 다르면 null을 돌려준다. */
+export function observedDay(collectedAt: Date): DayType | null {
+  const [yesterday, before] = [1, 2].map((ago) => {
+    const { day } = tonightAt(new Date(collectedAt.getTime() - hours(24 * ago) * 1000));
+    return day === "late" ? "weekday" : day;
+  });
+  return yesterday === before ? yesterday : null;
 }
 
 /** 한 노선의 지난번 운행에서 하루치만 새것으로 바꾼다. 처음 보는 노선은 모든 요일에 새것을 쓰고, 새 시각을 읽지 못했으면 지난번 것을 둔다. */

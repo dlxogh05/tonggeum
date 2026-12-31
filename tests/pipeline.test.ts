@@ -241,12 +241,13 @@ describe("하루치씩 공개되는 서울 버스의 막차", () => {
     every: 12
   });
 
-  it("아침에 받은 것은 어제, 그보다 일찍 받은 것은 그제 다닌 버스의 시각이다", () => {
-    expect(observedDay(new Date("2027-01-03T10:00:00+09:00"))).toBe("saturday");
-    expect(observedDay(new Date("2027-01-04T10:00:00+09:00"))).toBe("holiday");
-    expect(observedDay(new Date("2027-01-05T10:00:00+09:00"))).toBe("weekday");
-    expect(observedDay(new Date("2027-01-05T05:00:00+09:00"))).toBe("holiday");
-    // 삼일절 다음 날
+  it("어제와 그제의 요일이 같을 때만 어느 요일의 시각인지 안다", () => {
+    expect(observedDay(new Date("2027-01-07T10:00:00+09:00"))).toBe("weekday");
+    // 일요일에는 금요일이나 토요일 것, 월요일에는 토요일이나 일요일 것, 화요일에는 일요일이나 월요일 것이 온다.
+    expect(observedDay(new Date("2027-01-10T10:00:00+09:00"))).toBeNull();
+    expect(observedDay(new Date("2027-01-11T10:00:00+09:00"))).toBeNull();
+    expect(observedDay(new Date("2027-01-12T10:00:00+09:00"))).toBeNull();
+    // 일요일과 삼일절이 이어진 다음 날
     expect(observedDay(new Date("2027-03-02T10:00:00+09:00"))).toBe("holiday");
   });
 
