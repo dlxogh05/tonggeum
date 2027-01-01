@@ -38,7 +38,7 @@ export function AreaList({ areas, isGroup, time, onPick }: Props) {
   const shown = (order === "busy" ? reachable : reachable.toSorted(byTime)).slice(0, SHOWN);
 
   return (
-    <section className="area-list">
+    <section className="area-list" data-group={isGroup || undefined}>
       <header>
         <h2>{isGroup ? "다 같이 있을 수 있는 동네" : "동네마다 나서야 하는 시각"}</h2>
         <div role="radiogroup" aria-label="순서">

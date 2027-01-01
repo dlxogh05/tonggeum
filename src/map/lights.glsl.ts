@@ -40,8 +40,8 @@ void main() {
   float passed = smoothstep(0.0, 6000.0, waveMeters - distance(place, waveFrom));
   // 0이면 수도권 전체, 1이면 골목까지 다가간 정도
   float closeness = clamp(log2(zoom / 0.007) / 6.5, 0.0, 1.0);
-  float radius = mix(0.95, 6.5, closeness * closeness) * (0.7 + 0.7 * traffic);
-  glow = mix(glowUntil(curfewBefore), glowUntil(curfew), passed) * mix(0.75, 2.4, closeness) * (0.35 + 1.3 * traffic);
+  float radius = mix(1.1, 6.5, closeness * closeness) * (0.7 + 0.7 * traffic);
+  glow = mix(glowUntil(curfewBefore), glowUntil(curfew), passed) * mix(1.1, 2.4, closeness) * (0.35 + 1.3 * traffic);
 
   vec2 spot = middle + (place - center) * vec2(zoom, -zoom);
   gl_Position = vec4(spot / size * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
