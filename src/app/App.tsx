@@ -74,6 +74,9 @@ export function App({ opened }: { opened: Opened }) {
   /** 골라 본 시각. null이면 지금을 따라간다. */
   const [chosenTime, setChosenTime] = useState<number | null>(null);
   const [isFolded, setIsFolded] = useState(false);
+  const hasConditions = plan.day !== null || plan.deadline !== null || plan.maxWalk !== null;
+  /** 폰에서 조건을 펼쳤는지. 바꿔 둔 조건이 있으면 펼친 채로 연다. */
+  const [isTuning, setIsTuning] = useState(hasConditions);
   const [notice, setNotice] = useState<string | null>(null);
   const playback = usePlayback(setChosenTime);
   /** 귀갓길을 미리 가 보는 동안 흐르는 시각. 아니면 null */
@@ -141,8 +144,10 @@ export function App({ opened }: { opened: Opened }) {
     // homes를 빼 둔 것은 일부러다. 답이 새 집에 맞게 바뀔 때까지 앞의 집 이름을 그대로 쓴다.
     [city.places, curfews.output]
   );
-  // 갈 길을 보는 동안에는 그 길이 잘 보이게 이름만 적는다.
-  const hasTimes = picked === null;
+  /** 밤이 지나가는 모습을 보는 중. 폰에서는 조작부를 감추고 불빛만 보여 준다. 집을 묻는 동안에는 감추지 않는다. */
+  const isWatching = playback.isPlaying && !isSample && !picked;
+  // 갈 길이나 불빛을 보는 동안에는 그것이 잘 보이게 이름만 적는다.
+  const hasTimes = picked === null && !playback.isPlaying;
   const labels = useMemo(() => (city.places ? toLabels(city.places, areas, hasTimes) : []), [city.places, areas, hasTimes]);
   const chosenHome = homes[choice.home]?.place;
   const paths = usePaths(city.stops, trace, day, picked?.place ?? null, chosenHome, journey);
@@ -326,8 +331,15 @@ export function App({ opened }: { opened: Opened }) {
   const covered = Object.fromEntries(Object.entries(padding).map(([edge, size]) => [`--covered-${edge}`, `${size}px`]));
 
   return (
-    <div className="app" data-picked={picked !== null || undefined} data-folded={isFolded || undefined} style={covered as CSSProperties}>
-      <CityMap ref={map} scene={scene} padding={padding} onPick={pickPlace} />
+    <div
+      className="app"
+      data-sample={isSample || undefined}
+      data-picked={picked !== null || undefined}
+      data-folded={isFolded || undefined}
+      data-watching={isWatching || undefined}
+      style={covered as CSSProperties}
+    >
+      <CityMap ref={map} scene={scene} padding={padding} onPick={(place) => (isWatching ? stop() : pickPlace(place))} />
       <Sources collectedOn={city.collectedOn} />
 
       <div className="side" ref={side}>
@@ -444,7 +456,7 @@ export function App({ opened }: { opened: Opened }) {
             <>
               {plan.mine && (
                 <button type="button" className="pill-button here" disabled={isLocating} onClick={startHere}>
-                  <Icon name="locate" /> {isLocating ? "지금 있는 곳을 찾는 중이에요" : "지금 있는 곳에서 막차 보기"}
+                  <Icon name="locate" /> {isLocating ? "찾는 중이에요" : "여기서 막차 보기"}
                 </button>
               )}
               <AreaList areas={areas} isGroup={homes.length > 1} time={time} onPick={({ name, place }) => pickPlace(place, name)} />
@@ -453,7 +465,7 @@ export function App({ opened }: { opened: Opened }) {
         )}
       </main>
 
-      <div className="night-panel" ref={timeBar}>
+      <div className="night-panel" ref={timeBar} data-tuning={isTuning || undefined}>
         <TimeBar
           time={time}
           now={nightNow}
@@ -466,6 +478,7 @@ export function App({ opened }: { opened: Opened }) {
             else if (journey) togglePreview();
             else play(time >= hours(25) ? hours(22) : time, hours(26));
           }}
+          tuning={{ isOpen: isTuning, isChanged: hasConditions, onToggle: () => setIsTuning(!isTuning) }}
         >
           {failure ? (
             <p>

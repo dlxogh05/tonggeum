@@ -36,8 +36,9 @@ const MIN_ZOOM: Record<Label["kind"], number> = {
 const SIZE: Record<Label["kind"], number> = { district: 12, area: 13, neighborhood: 12, station: 12, stop: 12 };
 /** 이름 아래에 적는 시각의 줄 높이 */
 const TIME_LINE = 16;
-/** 글자 둘레에 비워 두는 폭 */
+/** 글자 둘레에 비워 두는 폭. 시각까지 적는 이름은 불빛을 덜 가리게 더 성기게 놓는다. */
 const GAP = { x: 22, y: 9 };
+const TIMED_GAP = { x: 52, y: 20 };
 
 /** 이름표를 앞에 있는 것부터 놓고, 먼저 놓은 것과 겹치면 건너뛴다. 놓은 자리는 taken에 더한다. */
 export class Labels {
@@ -55,22 +56,25 @@ export class Labels {
     context.lineJoin = "round";
     context.lineWidth = 3.5;
     context.strokeStyle = palette.land;
+    // 지도 위에 얹은 판에 가려지는 이름은 적지 않는다. 판 뒤로 비치면 둘 다 읽기 어렵다.
+    const [top, bottom] = [viewport.padding.top, viewport.height - viewport.padding.bottom];
     for (const label of labels) {
       if (camera.zoom < MIN_ZOOM[label.kind]) continue;
       const spot = toScreen(camera, viewport, label.place);
-      if (spot.x < -40 || spot.x > viewport.width + 40 || spot.y < -20 || spot.y > viewport.height + 20) continue;
+      if (spot.x < -40 || spot.x > viewport.width + 40 || spot.y < top || spot.y > bottom) continue;
 
       const size = SIZE[label.kind];
       const lit = isLit(label.until, time);
       const leaveBy = lit && leaveByText(label, time);
       context.font = `${label.kind === "area" ? 500 : 400} ${size}px ${palette.font}`;
       const width = this.letterWidths.of(context, label.name, size);
-      const half = (Math.max(width, leaveBy ? this.letterWidths.of(context, leaveBy, size) : 0) + GAP.x) / 2;
+      const gap = leaveBy ? TIMED_GAP : GAP;
+      const half = (Math.max(width, leaveBy ? this.letterWidths.of(context, leaveBy, size) : 0) + gap.x) / 2;
       const box = {
         left: spot.x - half,
         right: spot.x + half,
-        top: spot.y - size / 2 - GAP.y,
-        bottom: spot.y + size / 2 + GAP.y + (leaveBy ? TIME_LINE : 0)
+        top: spot.y - size / 2 - gap.y,
+        bottom: spot.y + size / 2 + gap.y + (leaveBy ? TIME_LINE : 0)
       };
       if (taken.some((other) => overlaps(box, other))) continue;
       taken.push(box);

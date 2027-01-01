@@ -65,6 +65,20 @@
     gap: 0.25rem;
   }
 
+  & .tune {
+    @media (min-width: 60rem) {
+      display: none;
+    }
+
+    &[aria-expanded="true"] {
+      color: var(--ink);
+    }
+
+    &[data-changed] {
+      color: var(--exit);
+    }
+  }
+
   & .night {
     position: relative;
     height: 3.5rem;
@@ -136,11 +150,26 @@
 
     & output {
       font-size: 2.5rem;
+      transform-origin: left bottom;
+      transition: scale 400ms var(--ease);
     }
 
     & .summary {
       grid-area: auto;
       font-size: 0.8125rem;
+    }
+
+    & .controls {
+      gap: 0;
+      margin-right: -0.625rem;
+    }
+
+    /* 초록은 「여기서 막차 보기」 하나에만 쓴다. */
+    & .pill-button {
+      margin-right: 0.25rem;
+      border: 1px solid var(--line);
+      background: var(--surface-raised);
+      color: var(--ink);
     }
 
     & .night {
@@ -167,6 +196,33 @@
 
     & .ticks {
       margin-top: -0.625rem;
+    }
+  }
+}
+
+@media (max-width: 59.99rem) {
+  /* 처음 온 사람에게는 견본을 보여 주는 중이라, 돌아갈 「지금」도 바꿀 조건도 없다. */
+  .app[data-sample] .time-bar {
+    & .pill-button,
+    & .tune {
+      display: none;
+    }
+  }
+
+  /* 시각을 밀어 보는 중이면 불빛의 뜻은 이미 읽었다. 그 자리를 「지금」 단추에 내준다. */
+  .app:not([data-sample]) .reading:has(.pill-button) .meaning {
+    display: none;
+  }
+
+  .app[data-watching] .time-bar {
+    & output {
+      scale: 1.5;
+    }
+
+    & .summary,
+    & .pill-button,
+    & .tune {
+      visibility: hidden;
     }
   }
 }

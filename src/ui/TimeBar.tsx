@@ -15,6 +15,8 @@ interface Props {
   playLabel: string;
   onChange(time: number): void;
   onPlay(): void;
+  /** 조건을 펼치고 접는다. 폰에서만 단추가 보인다. */
+  tuning: { isOpen: boolean; isChanged: boolean; onToggle(): void };
   /** 이 시각에 집에 갈 수 있는 곳이 얼마나 되는지 */
   children: ReactNode;
 }
@@ -29,7 +31,7 @@ const shareOfNight = (time: number) => (time - EVENING) / (DAWN - EVENING);
  * 저녁 아홉 시부터 새벽 다섯 시까지. 막대는 그 시각에 불이 켜진 곳의 수다.
  * 막대 색은 그때 막차가 끊기는 곳이 지금 지도에서 띠는 색이고, 붉은 부분은 심야버스로만 갈 수 있는 곳이다.
  */
-export function TimeBar({ time, now, lit, isPlaying, playLabel, onChange, onPlay, children }: Props) {
+export function TimeBar({ time, now, lit, isPlaying, playLabel, onChange, onPlay, tuning, children }: Props) {
   const glow = useId();
   const embers = useId();
   const bars = useMemo(() => lit && { last: drawBars(lit.last, lit), overnight: drawBars(lit.overnight, lit) }, [lit]);
@@ -45,6 +47,16 @@ export function TimeBar({ time, now, lit, isPlaying, playLabel, onChange, onPlay
               지금
             </button>
           )}
+          <button
+            type="button"
+            className="icon-button tune"
+            aria-label="시각표·귀가·걷기 조건"
+            aria-expanded={tuning.isOpen}
+            data-changed={tuning.isChanged || undefined}
+            onClick={tuning.onToggle}
+          >
+            <Icon name="tune" />
+          </button>
           <button
             type="button"
             className="icon-button"

@@ -106,14 +106,100 @@
     overflow: hidden;
   }
 
-  /* 동네 목록이 없으면 단추 아래를 비워 두지 않는다. */
-  .here:not(:has(+ .area-list[data-group])) {
-    margin-bottom: 0;
+  /* 갈 길을 보기 전에는 지도를 화면 끝까지 깔고, 조작부는 그 위에 띄운다. */
+  .app:not([data-picked]) {
+    & .side {
+      background: linear-gradient(var(--land), color-mix(in srgb, var(--land) 70%, transparent) 60%, transparent);
+    }
+
+    /* 처음 온 사람이 읽을 글은 지도 위에서도 또렷해야 한다. */
+    &[data-sample] .side {
+      padding-bottom: 2.5rem;
+      background: linear-gradient(var(--land) 70%, transparent);
+
+      & .quiet-button {
+        background: var(--surface-raised);
+      }
+    }
+
+    /* 지금 있는 곳을 찾는 단추는 아래의 큰 것 하나면 된다. */
+    & .origin .field .icon-button {
+      display: none;
+    }
+
+    /* 단추 둘레로 비치는 지도를 그대로 만질 수 있게 한다. */
+    & .sheet {
+      padding-block: 0.5rem 0;
+      background: none;
+      pointer-events: none;
+
+      & > * {
+        pointer-events: auto;
+      }
+
+      &:has(> .area-list[data-group]) {
+        padding-top: 1.5rem;
+        background: linear-gradient(transparent, color-mix(in srgb, var(--land) 85%, transparent) 3rem, var(--land) 6rem);
+      }
+    }
+
+    & .here {
+      width: fit-content;
+      min-height: 3rem;
+      margin: 0;
+      padding-inline: 1rem 1.25rem;
+      font-size: 1rem;
+      box-shadow: 0 4px 16px color-mix(in srgb, var(--water) 60%, transparent);
+
+      &:has(+ .area-list[data-group]) {
+        margin-bottom: 1rem;
+      }
+    }
+
+    & .night-panel {
+      padding-top: 1.5rem;
+      background: linear-gradient(transparent, color-mix(in srgb, var(--land) 85%, transparent) 2rem, var(--land) 5rem);
+    }
+
+    & .sheet:has(> .area-list[data-group]) + .night-panel {
+      padding-top: 0.75rem;
+      background: var(--land);
+    }
+
+    & .night-panel:not([data-tuning]) .conditions {
+      display: none;
+    }
+
+    & .news {
+      display: none;
+    }
+
+    /* 자료 출처는 단추와 나란히 오른쪽에 적는다. */
+    &:has(.here) .sources-button {
+      bottom: calc(var(--covered-bottom) - 3.5rem);
+    }
+
+    &:has(.area-list[data-group]) .sources-button {
+      bottom: calc(var(--covered-bottom) - 4.5rem);
+    }
   }
 
-  /* 동네 목록에서는 지도에 자리를 내주고, 갈 길을 볼 때 보인다. */
-  .app:not([data-picked]) .news {
-    display: none;
+  .side,
+  .sheet,
+  .conditions {
+    transition:
+      opacity 400ms var(--ease),
+      visibility 400ms;
+  }
+
+  /* 밤이 지나가는 모습을 보는 동안에는 시각과 불빛만 남긴다. 지도를 누르면 멈추고 돌아온다. */
+  .app[data-watching] {
+    & .side,
+    & .sheet,
+    & .conditions {
+      visibility: hidden;
+      opacity: 0;
+    }
   }
 }
 
