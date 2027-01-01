@@ -28,7 +28,7 @@ describe("노선이 촘촘한 노선망 300개에서 편한 길은", () => {
 
   it("모든 길을 다 따라가 본 것 가운데 가장 덜 힘들다", () => {
     let lighter = 0;
-    // 다 따라가 보는 것은 느려서 100번만 한다.
+    // 다 따라가 보는 것은 느려서 100번만 한다. 그래도 컴퓨터가 바쁘면 5초 가까이 걸린다.
     for (const { seed, network, home, place, latest, easy } of choices.slice(0, 100)) {
       const spared = postpone(network, latest, DEADLINE, SPARE);
       const unhurried = spared && spared.leave >= latest.leave - MAX_HEAD_START ? spared : latest;
@@ -41,7 +41,7 @@ describe("노선이 촘촘한 노선망 300개에서 편한 길은", () => {
       }
     }
     expect(lighter).toBeGreaterThan(10);
-  });
+  }, 30_000);
 
   it("막차보다 60분 넘게 일찍 나서지 않고, 3분 늦게 나서도 마감 전에 집에 닿는다", () => {
     for (const { seed, network, latest, easy } of choices) {
